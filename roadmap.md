@@ -6,7 +6,7 @@ what is missing, measured: `docs/data-estate.md`. History to 27 Nov 2026: `docs/
 ## Waiting on the owner
 
 - [x] AI credit: refilled (owner, 27 Nov).
-- [x] Vendor content: may be shown with the vendor named as the source (owner, 27 Nov). The collector stays stopped until its repairs are done and he asks.
+- [x] Vendor content: may be shown with the vendor named as the source (owner, 27 Nov). Collection of phases A, B and C released by the owner on 15 Dec.
 - [x] Options: Yahoo Finance or Firecrawl, not Cboe (owner, 27 Nov).
 - [ ] Email sender domain for waitlist receipt and approval emails.
 
@@ -31,11 +31,11 @@ Every company page rebuilt from the documents already stored: no AI credit, noth
 
 ## Phase 0. Control
 
-- [x] Vendor collector stopped (27 Nov, owner). Held on its lease; the freshness page shows "Stopped by owner", the watchdog raises nothing for it. Resume: `bun scripts/lane-hold.ts release vendor-backfill`, only after the repairs below.
+- [x] Vendor collector: stopped 27 Nov (owner), released 15 Dec (owner asked for phases A, B, C). The Render worker has been silent since 1 Dec, so it runs from the build sandbox in one-hour runs (`VENDOR_WORK_DIR=/root/vendor-backfill`, log `/tmp/vendor-run-N.log`); each run takes the lease and resumes at the first company with something missing. At release: 1,646 of 1,844 companies had nothing left in phase A; 23,457 Firecrawl credits remained until the 19 Dec reset, and the collector waits by itself when they run out. Stop: `bun scripts/lane-hold.ts hold vendor-backfill "<why>"`.
 - [ ] Lane board on Admin → Live worker: every lane as running, waiting or held, what it did last, Stop and Resume. Each lane's loop checks `isOwnerHold` before taking work (IR deep loop and its steps, official ingestion, official refresh, securitized credit, setup replay, bank sector, the three call lanes); add each to `HOLDABLE_LANES` in the same change.
 - [ ] Worker resumes in place after a restart: vendor walk keeps its company; securitized-credit lane keeps what it has looked at; a `worker-deploy` row records each deploy. Deploy only when files the worker runs changed.
 - [ ] Idle lanes sleep: the securitized-credit lane starts 1,301 processes a day with nothing to do.
-- [ ] Vendor collector repairs, before any resume: existence by listing instead of downloading (16 GB read per pass); an answer that can never come is recorded once and not asked again (227 companies' segments and KPIs); find why the clean-up step after phase A never finishes (no "withdrawals-cleaned" entry exists), which is why phases B and C never ran.
+- [x] Vendor collector repairs: existence by listing instead of downloading; an answer that can never come is recorded once and not asked again (232 expired, 210 not found on file); a cut-off kept page no longer ends the clean-up step. In the code and its 44 tests (checked 15 Dec). Still to see on the live run: a "withdrawals-cleaned" entry after phase A, then phases B and C starting.
 
 ## Phase 1. See coverage
 
