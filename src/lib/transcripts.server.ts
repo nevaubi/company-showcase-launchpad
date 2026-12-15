@@ -11,6 +11,7 @@ import {
 import type { EarningsTranscript } from "@/lib/transcripts.functions";
 
 import { fromArchive, mergeCalls } from "@/lib/transcripts/archive";
+import { fromStored, storedRef, type StoredDoc, type StoredPassage } from "@/lib/transcripts/stored";
 import {
   archiveIndex,
   issuerStatisticsKey,
@@ -87,10 +88,11 @@ type Co = Pick<CoverageCompany, "ticker" | "shortName">;
 
 /** Page loads only read stored files. The background worker fills missing periods and extracts web copies. */
 export async function listCalls(co: Co): Promise<{ calls: TranscriptRef[]; error?: string }> {
-  const [archive, legacy, ready] = await Promise.all([
+  const [archive, legacy, ready, table] = await Promise.all([
     archiveIndex(co.ticker),
     stored<{ calls: TranscriptRef[] }>(`calls:v1:${co.ticker}`),
     stored<{ calls: TranscriptRef[]; checked: string }>(`call-web-ready:v1:${co.ticker}`),
+    storedDocs(co.ticker),
   ]);
   // Older list caches contain discoveries which the user may never have opened. Offer only downloaded calls.
   let web = ready?.calls ?? [];
@@ -107,10 +109,13 @@ export async function listCalls(co: Co): Promise<{ calls: TranscriptRef[]; error
     const keys = new Set((data ?? []).map((r) => r.key));
     web = refs.filter((r) => webKeys(r.url).some((k) => keys.has(k)));
   }
-  const calls = mergeCalls(
-    archive.entries,
-    web.filter((r) => webUrl(co, r.url)),
-  );
+  // The call tables hold every stored call, a vendor's included; a call the archive index or a
+  // downloaded web copy already lists under the same address is not listed twice.
+  const listed = new Set(archive.entries.map((r) => r.url));
+  const calls = mergeCalls(archive.entries, [
+    ...web.filter((r) => webUrl(co, r.url)),
+    ...table.flatMap((d) => storedRef(d) ?? []).filter((r) => !listed.has(r.url)),
+  ]);
   if (
     (!calls[0]?.date || Date.now() - Date.parse(calls[0].date) > 75 * DAY) &&
     (!ready || Date.now() - Date.parse(ready.checked) > 7 * DAY)
@@ -132,13 +137,56 @@ export async function loadTranscript(
   const { entries } = await archiveIndex(co.ticker);
   // Never fetch a caller-supplied URL. Resolve the original source to this ticker's own archive index.
   const entry = entries.find((r) => r.url === rawUrl);
-  if (!entry) return { transcript: null, error: "No stored transcript matches this source." };
+  if (!entry) return loadStored(co, rawUrl);
   const file = await issuerTurns(co.ticker, entry);
   const transcript = file && fromArchive(co.ticker, co.shortName, entry, file);
   if (!transcript)
     return { transcript: null, error: "The archived speaker turns are temporarily unavailable." };
   const { statistics } = await cached(
     issuerStatisticsKey(co.ticker, entry.archiveId, entry.textHash),
+    Infinity,
+    async () => ({ statistics: transcriptStatistics(transcript) }),
+  );
+  return { transcript: { ...transcript, statistics } };
+}
+
+/** Call rows of one company in the call tables (issuer, published and vendor copies), newest first. */
+async function storedDocs(ticker: string): Promise<StoredDoc[]> {
+  const { data, error } = await supabaseAdmin
+    .from("call_documents")
+    .select("*")
+    .eq("ticker", ticker)
+    .order("call_date", { ascending: false, nullsFirst: false })
+    .order("call_id")
+    .limit(200);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as StoredDoc[];
+}
+
+/** A call from the call tables. The address is matched to this company's own rows; nothing is fetched. */
+async function loadStored(
+  co: Co,
+  url: string,
+): Promise<{ transcript: EarningsTranscript | null; error?: string }> {
+  const doc = (await storedDocs(co.ticker)).find((d) => d.source_url === url);
+  if (!doc) return { transcript: null, error: "No stored transcript matches this source." };
+  const passages: StoredPassage[] = [];
+  for (let from = 0; ; from += 500) {
+    const { data, error } = await supabaseAdmin
+      .from("call_passages")
+      .select("call_id,seq,ticker,call_date,section,speaker,speaker_kind,role,firm,text,words")
+      .eq("call_id", doc.call_id)
+      .order("seq")
+      .range(from, from + 499);
+    if (error) throw new Error(error.message);
+    passages.push(...((data ?? []) as StoredPassage[]));
+    if (!data || data.length < 500) break;
+  }
+  const transcript = fromStored(doc, passages, co.shortName);
+  if (!transcript)
+    return { transcript: null, error: "The stored speaker turns are temporarily unavailable." };
+  const { statistics } = await cached(
+    `stored-call-statistics:v1:${doc.call_id}:${doc.version}`,
     Infinity,
     async () => ({ statistics: transcriptStatistics(transcript) }),
   );

@@ -115,11 +115,16 @@ function Calls() {
             </button>
           ))}
         </div>
-        {url && (
+        {url && /^https?:/.test(url) ? (
           <a href={url} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:underline">
-            {list[idx]?.archiveKind ? "Company source" : "The Motley Fool"} <ExternalLink className="size-3" />
+            {list[idx]?.stored?.source ?? (list[idx]?.archiveKind ? "Company source" : "The Motley Fool")} <ExternalLink className="size-3" />
           </a>
-        )}
+        ) : list[idx]?.stored ? (
+          // A vendor's transcript has no public page to open: the vendor is named, never the company.
+          <span className="ml-auto text-[11px] text-muted-foreground" title="This transcript comes from a data vendor, not from the company's own site">
+            Transcript from {list[idx]!.stored!.source}
+          </span>
+        ) : null}
       </div>
 
       {tr.isLoading ? (
@@ -136,7 +141,7 @@ function Calls() {
             <Button size="sm" variant="outline" onClick={() => tr.refetch()}>
               <RefreshCw /> Try again
             </Button>
-            {url && (
+            {url && /^https?:/.test(url) && (
               <Button size="sm" variant="ghost" asChild>
                 <a href={url} target="_blank" rel="noreferrer">
                   Open the page <ExternalLink />

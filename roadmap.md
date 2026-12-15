@@ -31,7 +31,7 @@ Every company page rebuilt from the documents already stored: no AI credit, noth
 
 ## Phase 0. Control
 
-- [x] Vendor collector: stopped 27 Nov (owner), released 15 Dec (owner asked for phases A, B, C). The Render worker has been silent since 1 Dec, so it runs from the build sandbox in one-hour runs (`VENDOR_WORK_DIR=/root/vendor-backfill`, log `/tmp/vendor-run-N.log`); each run takes the lease and resumes at the first company with something missing. At release: 1,646 of 1,844 companies had nothing left in phase A; 23,457 Firecrawl credits remained until the 19 Dec reset, and the collector waits by itself when they run out. Stop: `bun scripts/lane-hold.ts hold vendor-backfill "<why>"`.
+- [x] Vendor collector: stopped 27 Nov (owner), released 15 Dec for phases A, B, C, and **paused again by the owner on 15 Dec at 11:45 UTC** ("pause the vendor workflow for now and just integrate all the retrieved data so far"). Hold placed (`vendor-backfill`, lease 2099), sandbox run ended. It stopped in phase A at 1,776 of 1,844 companies with nothing left; phases B and C never started. Resume only when he asks: `bun scripts/lane-hold.ts release vendor-backfill`, then one-hour runs from the sandbox (`VENDOR_WORK_DIR=/root/vendor-backfill`), the Render worker being silent since 1 Dec. Firecrawl credit was at about 6,580 before the pause (resets 19 Dec).
 - [ ] Lane board on Admin → Live worker: every lane as running, waiting or held, what it did last, Stop and Resume. Each lane's loop checks `isOwnerHold` before taking work (IR deep loop and its steps, official ingestion, official refresh, securitized credit, setup replay, bank sector, the three call lanes); add each to `HOLDABLE_LANES` in the same change.
 - [ ] Worker resumes in place after a restart: vendor walk keeps its company; securitized-credit lane keeps what it has looked at; a `worker-deploy` row records each deploy. Deploy only when files the worker runs changed.
 - [ ] Idle lanes sleep: the securitized-credit lane starts 1,301 processes a day with nothing to do.
@@ -66,11 +66,19 @@ Every company page rebuilt from the documents already stored: no AI credit, noth
 - [ ] Official record and price bar open in the source panel.
 - [ ] Close the gaps listed in the plan, section 5 (quarter-driver amounts, report market references, trade-idea evidence, brief facts, IR store documents without text).
 
-## Phase 5. Vendor archive, private use
+## Now: bring the stored vendor archive into the app (owner, 15 Dec)
 
-- [ ] Vendor call dates as a search list for our own call collector (951 companies).
-- [ ] Vendor as-reported statements against our SEC-built statements: defect list of empty or differing headline lines.
-- [ ] Vendor segments and KPIs against our IR figures: conflicts and gaps in an admin report, never live figures.
+One dataset at a time, in this order. Every item is shown under the vendor's name, never as our SEC or IR figure; our own figures stay the record. Stored files only: no provider call, no credit.
+
+- [x] Call transcripts (Fiscal.ai, 1,695 company files, 4,803 calls). `scripts/vendor-calls-import.ts` reproduces the 4,136 calls already in the call tables byte for byte and added the 96 missing ones (571 are left to the company's own or a published copy of the same call). The Calls page and the assistant's `get_earnings_call` now read the call tables as well as the issuer index: 1,709 companies have a call to read (651 before). Checked signed in on AAL (vendor only, "Transcript from Fiscal.ai") and HP (own archive first, vendor fills Q4 2026 and Q2 2026).
+- [ ] Call search across all stored calls (`call_search` exists in the database; the page and the assistant tool were lost in the November reset).
+- [ ] Segments and KPIs (Fiscal.ai, 1,365 companies): on the IR data tab for companies with no figures of our own, labelled; where we have figures, a private difference list.
+- [ ] Analyst rating changes and price targets (Benzinga, 1,797 companies; "Powered by Benzinga Data" must be shown): into the Estimates tab's analyst actions, which today come from the estimates source alone.
+- [ ] Institutional and insider holders (Fiscal.ai, 1,796 and 1,794 companies): Ownership tab.
+- [ ] Dividends and splits (EODHD, 1,802 and 1,801 companies) and the earnings calendar (1,842): dividend history, and dates for the earnings calendar where ours is empty.
+- [ ] Statements (Fiscal.ai standardised and as-reported, 1,797 companies, 12.6 GB): private cross-check against our SEC-built statements (defect list of empty or differing headline lines); shown only as a labelled fallback where a company has no SEC-built statement at all.
+- [ ] Adjusted metrics, ratios, shares outstanding (Fiscal.ai), company fundamentals (EODHD, 1.1 GB), company enrichment (Data Legion): decide per dataset after the above; nothing shown until then.
+- [ ] Vendor call dates as a search list for our own call collector.
 
 ## Phase 6. One copy per subject
 

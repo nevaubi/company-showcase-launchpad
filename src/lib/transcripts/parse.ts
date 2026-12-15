@@ -45,6 +45,8 @@ export interface TranscriptRef {
   eventSourceUrl?: string;
   contentVersion?: string;
   archiveKind?: "transcript" | "remarks";
+  /** Set on a call read from the call tables: its row, and whose copy it is (shown as the source, a vendor by name). */
+  stored?: { id: string; source: string; kind: "issuer" | "published" | "vendor" };
   url: string;
   /** e.g. "Q3 2026" — the company's fiscal quarter as named on the page */
   quarter: string | null;

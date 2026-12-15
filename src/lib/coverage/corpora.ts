@@ -333,7 +333,7 @@ export const CORPORA: readonly CorpusDef[] = [
     id: "calls",
     label: "Call transcripts",
     group: "Calls",
-    what: "Earnings calls as speaker turns, from the issuer's own published transcript.",
+    what: "Earnings calls as speaker turns: the company's own transcript, a published one, or a data vendor's where neither exists, each named as its source.",
     lanes: ["call-source-worker", "call-discovery-worker"],
     tab: "calls",
     judge(m, _c, ctx) {

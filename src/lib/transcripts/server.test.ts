@@ -3,6 +3,8 @@ const ctx = vi.hoisted(() => ({
   rows: new Map<string, unknown>(),
   cache: new Map<string, unknown>(),
   jobs: [] as string[],
+  docs: [] as Record<string, unknown>[],
+  passages: [] as Record<string, unknown>[],
   searches: vi.fn(),
   fireSearch: vi.fn(),
   scrapes: vi.fn(),
@@ -11,12 +13,22 @@ vi.mock("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: {
     from: (name: string) => ({
       select: () => ({
-        eq: (_col: string, key: string) => ({
-          maybeSingle: async () => ({
-            data: ctx.rows.has(key) ? { payload: ctx.rows.get(key) } : null,
-            error: null,
-          }),
-        }),
+        eq: (col: string, key: string) => {
+          // The call tables: rows of one company (call_documents) or of one call (call_passages).
+          const rows = (name === "call_documents" ? ctx.docs : name === "call_passages" ? ctx.passages : []).filter((r) => r[col] === key);
+          const list = { data: rows, error: null };
+          const chain: Record<string, unknown> = {};
+          chain.order = () => chain;
+          chain.limit = async () => list;
+          chain.range = async (from: number, to: number) => ({ data: rows.slice(from, to + 1), error: null });
+          return {
+            ...chain,
+            maybeSingle: async () => ({
+              data: ctx.rows.has(key) ? { payload: ctx.rows.get(key) } : null,
+              error: null,
+            }),
+          };
+        },
         like: (_col: string, pattern: string) => ({
           order: () => ({
             range: async (from: number, to: number) => ({
@@ -96,6 +108,8 @@ describe("archive-only page requests", () => {
     ctx.cache.clear();
     ctx.rows.clear();
     ctx.jobs.length = 0;
+    ctx.docs.length = 0;
+    ctx.passages.length = 0;
     vi.stubEnv("PARTNER_DATA_KEY", "test-server-key");
   });
   it("loads the index and speaker turns once across repeated cold client requests, reuses the brief", async () => {
@@ -261,5 +275,25 @@ describe("archive-only page requests", () => {
     expect(
       (await loadTranscript({ shortName: "Apple", ticker: "AAPL" }, url)).transcript,
     ).toBeNull();
+  });
+  it("lists and opens a call only the vendor archive holds, named as the vendor's, and never one of another company", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+    const doc = {
+      call_id: "vendor:HP:q4-2026", ticker: "HP", call_date: "2026-11-19", fiscal_label: "Q4 2026", fiscal_year: 2026, fiscal_quarter: 4,
+      kind: "transcript", source_kind: "vendor", source_name: "Fiscal.ai", source_url: "vendor-call://fiscal-ai/HP/q4-2026",
+      version: "2026-11-20T00:51:17.669Z", title: "Helmerich & Payne Q4 2026 earnings call", words: 6, turns: 2, has_qa: true,
+    };
+    ctx.docs.push(doc);
+    ctx.passages.push(
+      { call_id: doc.call_id, seq: 0, ticker: "HP", call_date: doc.call_date, section: "prepared", speaker: "Trey Adams", speaker_kind: "management", role: "CEO", firm: null, text: "Revenue rose.", words: 2 },
+      { call_id: doc.call_id, seq: 1, ticker: "HP", call_date: doc.call_date, section: "qa", speaker: "Eddie Kim", speaker_kind: "analyst", role: "Analyst", firm: "Barclays", text: "How do margins trend?", words: 4 },
+    );
+    const hp = { shortName: "Helmerich & Payne", ticker: "HP" };
+    const { calls } = await listCalls(hp);
+    expect(calls).toEqual([expect.objectContaining({ url: doc.source_url, quarter: "Q4 2026", date: "2026-11-19", stored: { id: doc.call_id, source: "Fiscal.ai", kind: "vendor" } })]);
+    const { transcript } = await loadTranscript(hp, doc.source_url);
+    expect(transcript).toMatchObject({ source: "Fiscal.ai", ticker: "HP", qaStart: 1 });
+    expect(transcript!.turns.map((t) => t.speaker)).toEqual(["Trey Adams", "Eddie Kim"]);
+    expect((await loadTranscript({ shortName: "Apple", ticker: "AAPL" }, doc.source_url)).transcript).toBeNull();
   });
 });

@@ -889,7 +889,7 @@ Month-start closes:\n${monthly.join("\n")}`;
         });
       }
       const head = [
-        `${tr.title} — ${tr.date ?? ""} — ${tr.url}`,
+        `${tr.title} — ${tr.date ?? ""} — ${tr.stored?.kind === "vendor" ? `transcript from ${tr.source} (a data vendor, not the company's own publication)` : tr.url}`,
         `Speakers: ${tr.speakers.filter((s) => s.kind !== "operator").map((s) => `${s.name} (${who.get(s.name)})`).join("; ")}`,
         `Other quarters available: ${list.calls.filter((c) => c.url !== call.url).map((c) => c.quarter ?? c.date).join(", ")}`,
         q ? `${turns.length} turns mention "${q}"${section !== "all" ? ` in ${section}` : ""}:` : `${section === "all" ? "Transcript" : section === "qa" ? "Q&A" : "Prepared remarks"}:`,

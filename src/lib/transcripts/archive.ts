@@ -132,6 +132,7 @@ export function listedCall(r: TranscriptRef): TranscriptRef {
     eventSourceUrl,
     archiveKind,
     contentVersion,
+    stored,
   } = r;
   return {
     url,
@@ -143,6 +144,7 @@ export function listedCall(r: TranscriptRef): TranscriptRef {
     dateBasis,
     ...(eventSourceUrl ? { eventSourceUrl } : {}),
     ...(archiveKind ? { archiveKind, contentVersion } : {}),
+    ...(stored ? { stored } : {}),
   };
 }
 export function mergeCalls(archive: TranscriptRef[], published: TranscriptRef[]) {
@@ -154,11 +156,17 @@ export function mergeCalls(archive: TranscriptRef[], published: TranscriptRef[])
     const key = r.fy && r.fq ? `${r.fy}-Q${r.fq}` : r.date || r.url;
     const prev = byPeriod.get(key);
     // The fullest account for a given period: issuer transcript, published transcript, prepared remarks.
+    // A vendor's transcript stands in only where neither the issuer nor a publisher has the full call.
     const rank = (x: TranscriptRef) =>
-      x.archiveKind === "transcript" ? 2 : x.archiveKind === "remarks" ? 0 : 1;
+      x.stored?.kind === "vendor" ? 0.5 : x.archiveKind === "transcript" ? 2 : x.archiveKind === "remarks" ? 0 : 1;
     if (!prev || rank(r) > rank(prev)) byPeriod.set(key, r);
   }
-  return [...byPeriod.values()]
+  const kept = [...byPeriod.values()];
+  // The same call under another fiscal label (a vendor's year naming) is one call: the non-vendor copy stays.
+  const near = (a: TranscriptRef, b: TranscriptRef) =>
+    !!a.date && !!b.date && Math.abs(Date.parse(a.date) - Date.parse(b.date)) <= 3 * 86400_000;
+  return kept
+    .filter((r) => r.stored?.kind !== "vendor" || !kept.some((o) => o !== r && o.stored?.kind !== "vendor" && near(o, r) && (o.archiveKind !== "remarks")))
     .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
     .slice(0, 12)
     .map(listedCall);
