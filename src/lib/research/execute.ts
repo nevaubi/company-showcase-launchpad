@@ -10,7 +10,8 @@ import { companyQuery, macroQuery, newsQuery, pricesQuery, quotesQuery, universe
 import { COVERAGE, companyCiks, coverageOf, macroDef } from "@/lib/coverage";
 import { getFilingDocument, searchFilings } from "@/lib/sec.functions";
 import { crawlSite, extractFromPage, fetchUrl, mapSite, readWebpage, webSearch } from "@/lib/web.functions";
-import { getEarningsTranscript, listEarningsCalls } from "@/lib/transcripts.functions";
+import { getEarningsTranscript, listEarningsCalls, searchEarningsCalls } from "@/lib/transcripts.functions";
+import { searchText, snippetText, whoOf } from "@/lib/transcripts/search";
 import { getPromises } from "@/lib/earnings.functions";
 import { credibility } from "@/lib/earnings/promises";
 import { alertsQuery } from "@/components/app/alerts-bell";
@@ -896,6 +897,29 @@ Month-start closes:\n${monthly.join("\n")}`;
       ].join("\n");
       const body = turns.map((x) => `[${x.section === "qa" ? "Q&A" : "Remarks"}] ${x.speaker} (${who.get(x.speaker)}): ${x.text}`).join("\n\n");
       return { output: clip(`${head}\n\n${body || "(no matching turns)"}`), summary: `${tr.title}${q ? ` · "${q}"` : ""}` };
+    }
+    case "search_calls": {
+      const query = String(args.query ?? "");
+      if (!searchText(query)) return { output: "Give at least one word to search for.", summary: "Empty search" };
+      const asked = Array.isArray(args.tickers) ? args.tickers.map((x) => String(x).toUpperCase()).slice(0, 25) : [];
+      const tickers = asked.filter((x) => coverageOf(x));
+      if (asked.length && !tickers.length) return { output: `${asked.join(", ")} not in coverage; stored calls exist only for covered companies.`, summary: "Not covered" };
+      const since = typeof args.since === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.since) ? args.since : undefined;
+      const who = whoOf(args.speaker);
+      const section = args.section === "prepared" || args.section === "qa" ? args.section : undefined;
+      const limit = Math.min(Math.max(Number(args.limit) || 20, 1), 60);
+      const r = await searchEarningsCalls({ data: { q: query, ...(tickers.length ? { tickers } : {}), ...(since ? { since } : {}), who, ...(section ? { section } : {}), limit } });
+      if (r.error) return { output: `Call search failed: ${r.error}`, summary: "Call search failed" };
+      const scope = tickers.length ? tickers.join(", ") : "all covered companies";
+      if (!r.hits.length) return { output: `No stored call turn matches "${query}" in ${scope}${since ? ` since ${since}` : ""}. Stored calls do not cover every company and quarter; try fewer words, or get_earnings_call / web_research.`, summary: `No call matches for "${query}"` };
+      const lines = r.hits.map((h) => {
+        const by = [h.speaker, h.speakerKind === "analyst" ? h.firm : h.role, h.speakerKind].filter(Boolean).join(", ");
+        const link = `/app/companies/${h.ticker}/calls?call=${encodeURIComponent(h.url)}&turn=${h.seq}`;
+        const src = h.sourceKind === "vendor" ? `transcript from ${h.sourceName} (a data vendor, not the company's own publication)` : h.sourceKind === "issuer" ? (h.kind === "remarks" ? "the company's prepared remarks" : "the company's transcript") : h.sourceName;
+        return `${h.ticker} ${h.quarter ?? ""} (${h.date ?? "undated"}) · ${by} · ${h.section === "qa" ? "Q&A" : "Remarks"} · ${src}\n"${snippetText(h.snippet).replace(/\s+/g, " ").trim()}"\nOpen: ${link}`;
+      });
+      const head = `${r.capped ? `${r.total}+` : r.total} speaker turns match "${query}" in ${scope}${since ? ` since ${since}` : ""}${who !== "all" ? `, said by ${who}` : ""}; the ${r.hits.length} closest are below. Excerpts are verbatim but cut ("…"); cite each with its Open link as a normal link, and name a vendor transcript as the vendor's.`;
+      return { output: clip(`${head}\n\n${lines.join("\n\n")}`), summary: `${r.hits.length} call matches · "${query}"` };
     }
     case "read_webpage": {
       const r = await readWebpage({ data: { url: String(args.url) } });

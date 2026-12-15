@@ -4,6 +4,7 @@ import { z } from "zod";
 import { coverageOf } from "@/lib/coverage";
 import type { transcriptStatistics } from "./transcripts/statistics";
 import type { ParsedTranscript, TranscriptRef } from "@/lib/transcripts/parse";
+import { SEARCH_MAX, SEARCH_WHO, type CallSearchResult } from "@/lib/transcripts/search";
 
 export interface EarningsTranscript extends ParsedTranscript, TranscriptRef {
   ticker: string;
@@ -34,4 +35,24 @@ export const getEarningsTranscript = createServerFn({ method: "POST" })
     if (!co) return { transcript: null, error: "Not a covered company" };
     const { loadTranscript } = await import("@/lib/transcripts.server");
     return loadTranscript(co, data.url);
+  });
+
+/** Speaker turns matching a phrase across every stored call, or one company's. Stored calls only. */
+export const searchEarningsCalls = createServerFn({ method: "POST" })
+  .middleware([requireAppAccess])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        q: z.string().min(1).max(400),
+        tickers: z.array(z.string().min(1).max(8)).max(25).optional(),
+        since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        who: z.enum(SEARCH_WHO).optional(),
+        section: z.enum(["prepared", "qa"]).optional(),
+        limit: z.number().int().min(1).max(SEARCH_MAX).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<CallSearchResult> => {
+    const { searchCalls } = await import("@/lib/transcripts/search.server");
+    return searchCalls(data);
   });

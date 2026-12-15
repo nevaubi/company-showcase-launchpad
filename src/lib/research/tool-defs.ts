@@ -202,6 +202,24 @@ export const TOOL_DEFS = [
   },
   {
     type: "function",
+    name: "search_calls",
+    description:
+      "Full-text search across every stored earnings call (about 8,200 calls of 1,700 companies; company transcripts and prepared remarks back to 2004 where stored, a data vendor's transcripts for the last year). Returns the matching speaker turns word for word with company, quarter, date, speaker, role or firm, and an in-app link that opens the call at that turn. Use for 'who talked about X', a theme across companies or a sector, or what one company said about a topic over many years; then get_earnings_call to read around a hit. Words are matched by stem; put an exact phrase in double quotes; 'or' and a leading minus work as in web search.",
+    parameters: obj(
+      {
+        query: str("Words or a quoted phrase, e.g. 'tariff pricing' or '\"data center\" demand'"),
+        tickers: nullable({ type: "array", items: { type: "string" }, description: "Covered tickers to search in (at most 25); null for every company" }),
+        since: nullable(str("Only calls held on or after this date, YYYY-MM-DD; null for any date")),
+        speaker: { type: "string", enum: ["all", "management", "analyst"], description: "Who said it" },
+        section: { type: "string", enum: ["all", "prepared", "qa"] },
+        limit: nullable({ type: "integer", description: "How many turns to return, 1 to 60; null for 20" }),
+      },
+      ["query", "tickers", "since", "speaker", "section", "limit"],
+    ),
+    strict: true,
+  },
+  {
+    type: "function",
     name: "read_webpage",
     description:
       "Read the full text of a web page (Firecrawl) as markdown: earnings call transcripts, IR press releases, investor presentations, articles. Give an optional search phrase to return only the passages around it.",
@@ -864,6 +882,7 @@ export const TOOL_LABELS: Record<string, string> = {
   web_research: "Researched the web",
   read_webpage: "Read web page",
   get_earnings_call: "Read earnings call",
+  search_calls: "Searched earnings calls",
   screen_companies: "Screened companies",
   run_code: "Ran code",
   get_alt_data: "Read alt data",
@@ -946,6 +965,7 @@ export const TOOL_RUNNING: Record<string, string> = {
   web_research: "Researching the web",
   read_webpage: "Reading web page",
   get_earnings_call: "Reading earnings call",
+  search_calls: "Searching earnings calls",
   screen_companies: "Screening companies",
   run_code: "Running code",
   get_alt_data: "Reading alt data",
@@ -1014,6 +1034,7 @@ export const TOOL_GROUP: Record<string, [string, string]> = {
   browser_status: ["Checked browsers", "times"],
   run_code: ["Ran code", "times"],
   get_earnings_call: ["Read", "earnings calls"],
+  search_calls: ["Searched calls", "times"],
   read_section: ["Read", "sections"],
   get_kpis: ["Pulled KPIs for", "queries"],
   search_doc_tables: ["Searched tables", "times"],

@@ -3,7 +3,7 @@
 // move the page. Analytics are pure in src/lib/transcripts/; this file only lays them out.
 import { MachineWritten } from "./figures";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Bot, ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { CompanyLogo } from "@/components/app/company-logo";
 import { sentenceCase, termCasing } from "./term-case";
@@ -62,6 +62,7 @@ export function CallReader({
   ticker,
   section,
   speaker,
+  turn,
   set,
 }: {
   t: EarningsTranscript;
@@ -70,6 +71,8 @@ export function CallReader({
   ticker: string;
   section: SectionKey;
   speaker?: string;
+  /** A turn to bring up, from a search result's link. */
+  turn?: number;
   set: (p: Patch) => void;
 }) {
   const co = coverageOf(ticker);
@@ -185,6 +188,17 @@ export function CallReader({
       }),
     );
   };
+  // A search result opens the call at its turn: an explicit jump, once per link.
+  useEffect(() => {
+    if (turn == null || !t.turns[turn]) return;
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => {
+        const el = jumpTo(`turn-${turn}`);
+        el?.animate([{ backgroundColor: "var(--highlight-soft)" }, { backgroundColor: "transparent" }], { duration: 2400 });
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [turn, t.url, t.turns]);
   const findTerm = (term: string) => {
     setQuery(term);
     if (section !== "all" || speaker) set({ section: "all", speaker: undefined });
