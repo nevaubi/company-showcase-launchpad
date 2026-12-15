@@ -14,6 +14,7 @@ import { figure, LineSample, NodeHoverCard, RelationMark } from "./supply-marks"
 import type { GraphNode, HopNode, NodeRisk, Relation, ShockImpact } from "@/lib/supply/core";
 import type { IsolateProps } from "@/lib/supply/isolate-contract";
 import { groupTotals, NATURE_WORD, nodeFacts, type GroupTotals, type NodeFacts } from "@/lib/supply/describe";
+import { tieGroups } from "@/lib/supply/insights";
 import { bandLegend, cardNameLines, layoutNetwork, NET, type NetCard } from "@/lib/supply/network-layout";
 import { displayName } from "@/lib/supply/name-fit";
 import { fmtCompactUsd } from "@/lib/format";
@@ -71,6 +72,10 @@ interface CardProps {
   dim: boolean;
   /** this name is what is isolated */
   isolated: boolean;
+  /** the hovered or open card is the same company under another relation */
+  twin: boolean;
+  /** the same company's other relations on the map, in words ("partner and competitor") */
+  also: string | null;
   index: number;
   /** placed by the layout (wide view) rather than in the phone list */
   placed: boolean;
@@ -81,10 +86,10 @@ interface CardProps {
 }
 
 /** One counterparty. Memoised: hovering a card re-renders only the cards whose state changed. */
-const Card = memo(function Card({ c, facts, risk, impact, outside, picked, flagged, stacked, dim, isolated, index, placed, style, onSelect, onHover, onIsolate }: CardProps) {
+const Card = memo(function Card({ c, facts, risk, impact, outside, picked, flagged, stacked, dim, isolated, twin, also, index, placed, style, onSelect, onHover, onIsolate }: CardProps) {
   const n = c.node, fig = figure(facts), nature = NATURE_WORD[facts.nature], child = c.hop === 2;
   const spoken = [n.name, `${SINGULAR[c.relation]}${child ? " of a direct link, second order" : ""}`, nature && nature.toLowerCase(), fig && `${fig.value} ${fig.unit}${fig.flow ? "" : ", not a flow"}`, facts.product && `product: ${facts.product}`,
-    risk?.singleSource && "single source", facts.dependency && "stated dependency", risk?.hotspots.length ? `exposed to ${risk.hotspots.join(", ")}` : "", flagged && "flagged by the overlay",
+    also && `also a ${also}`, risk?.singleSource && "single source", facts.dependency && "stated dependency", risk?.hotspots.length ? `exposed to ${risk.hotspots.join(", ")}` : "", flagged && "flagged by the overlay",
     impact ? `shock: ${SEVERITY[impact.severity].toLowerCase()}` : outside ? "not reached by the shock" : "", dim && "outside what is isolated"].filter(Boolean).join(", ");
   const flags = (
     <>
@@ -109,7 +114,7 @@ const Card = memo(function Card({ c, facts, risk, impact, outside, picked, flagg
   const spare = figLine && tall && lines != null && lines.length === 1;
   const what = impact ? SEVERITY[impact.severity] : nature ? `${nature}${facts.summary ? ` · ${facts.summary}` : ""}` : facts.summary ?? `${facts.statements} filing statement${facts.statements === 1 ? "" : "s"}`;
   return (
-    <div style={style} data-card="" data-dim={dim || undefined}
+    <div style={style} data-card="" data-dim={dim || undefined} data-twin={twin || undefined}
       className={cn("transition-opacity duration-150 motion-reduce:transition-none", placed ? "absolute" : "relative w-full", dim && "opacity-45 hover:opacity-100 focus-within:opacity-100")}>
       <button
         type="button"
@@ -129,6 +134,7 @@ const Card = memo(function Card({ c, facts, risk, impact, outside, picked, flagg
           outside ? "border-dashed bg-transparent text-muted-foreground" : "bg-card shadow-paper hover:border-foreground/35 hover:shadow-lift",
           child && !outside && "border-dashed",
           picked && "border-foreground bg-accent shadow-lift ring-1 ring-foreground",
+          twin && !picked && "border-foreground/70 shadow-lift ring-1 ring-foreground/40",
           flagged && !picked && "border-negative ring-1 ring-negative",
           impact?.severity === "high" && !picked && "bg-negative-soft",
         )}
@@ -204,6 +210,19 @@ export function SupplyNetwork({ focus, graph, hop2, visible, selected, onSelect,
   useEffect(() => { setHover((h) => (h && !cardByKey.has(h) ? null : h)); }, [cardByKey]);
 
   const active = hover ?? selected;
+  /* the same company under another relation (a supplier that is also a partner): its cards light together */
+  const ties = useMemo(() => {
+    const m = new Map<string, { keys: Set<string>; words: string }>();
+    for (const g of tieGroups(graph)) {
+      for (const n of g) {
+        const rest = g.filter((x) => x.key !== n.key);
+        const words = rest.map((x) => SINGULAR[x.relation as Relation]);
+        m.set(n.key, { keys: new Set(rest.map((x) => x.key)), words: words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? "") });
+      }
+    }
+    return m;
+  }, [graph]);
+  const twins = active ? ties.get(active)?.keys : undefined;
   const outside = (n: GraphNode | HopNode) => impacts != null && !impactOf(impacts, n);
   const dimmed = (key: string) => isolate != null && !isolate.has(key);
   const isolateNode = useMemo(() => (onIsolate ? (key: string) => onIsolate({ kind: "node", key }) : undefined), [onIsolate]);
@@ -212,7 +231,7 @@ export function SupplyNetwork({ focus, graph, hop2, visible, selected, onSelect,
     const risk = risks[c.key];
     return (
       <Card key={c.key} c={c} facts={facts.get(c.key)!} risk={risk} impact={impactOf(impacts, c.node)} outside={outside(c.node)} picked={selected === c.key}
-        flagged={overlayHit(overlay, risk)} stacked={flow && (c.relation === "partner" || c.relation === "competitor")} dim={dimmed(c.key)} isolated={isolatedKey === c.key} index={index} placed={flow} onSelect={onSelect} onHover={setHover} onIsolate={isolateNode}
+        flagged={overlayHit(overlay, risk)} stacked={flow && (c.relation === "partner" || c.relation === "competitor")} dim={dimmed(c.key)} isolated={isolatedKey === c.key} twin={twins?.has(c.key) ?? false} also={ties.get(c.key)?.words ?? null} index={index} placed={flow} onSelect={onSelect} onHover={setHover} onIsolate={isolateNode}
         style={flow ? { left: c.x, top: c.y, width: c.w, height: c.h } : { height: c.h }} />
     );
   };
@@ -328,7 +347,7 @@ export function SupplyNetwork({ focus, graph, hop2, visible, selected, onSelect,
           <svg aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible" width={layout.width} height={layout.height}>
             {layout.bands.map((b) => {
               const c = cardByKey.get(b.key), isGroup = b.key.startsWith("group:");
-              const on = active != null && (active === b.key || (c != null && parentOf(c) === active));
+              const on = active != null && (active === b.key || (c != null && parentOf(c) === active) || (twins?.has(b.key) ?? false));
               /* a band fades when another name is hovered or selected, when the shock does not reach it, or when it is outside what is isolated */
               const away = isGroup ? isolate != null && !graph.some((n) => n.relation === b.relation && isolate.has(n.key)) : dimmed(b.key);
               const faded = (active != null && !on && !isGroup) || (c ? outside(c.node) : false) || away;
@@ -357,6 +376,7 @@ export function SupplyNetwork({ focus, graph, hop2, visible, selected, onSelect,
           {group("competitor", true)}
           {tipCard && tip && (
             <NodeHoverCard name={tipCard.node.name} facts={facts.get(tipCard.key)!} className="absolute" style={tip}
+              also={ties.has(tipCard.key) ? `Also a ${ties.get(tipCard.key)!.words} on this map` : null}
               shock={tipImpact ? `${SEVERITY[tipImpact.severity]}${tipImpact.revenuePct != null ? `, ${(tipImpact.revenuePct * 100).toFixed(1)}% of revenue at risk` : ""}` : impacts ? "Not reached by the shock" : null}
               action={selected === tipCard.key ? "Evidence is open" : "Click for the sentence"} />
           )}

@@ -58,6 +58,8 @@ export interface HoverCardProps {
   basis?: string;
   /** shock simulation line, when the shock tab is open */
   shock?: string | null;
+  /** the same company's other relations on the map ("Also a partner and a competitor") */
+  also?: string | null;
   /** what a click does */
   action?: string;
   className?: string;
@@ -65,7 +67,7 @@ export interface HoverCardProps {
 }
 
 /** The hover card both views show for a counterparty: relation, figures, product, flags, the start of the newest quoted sentence and its filing. */
-export function NodeHoverCard({ name, facts, place, basis, shock, action = "Click for the sentence", className, style }: HoverCardProps) {
+export function NodeHoverCard({ name, facts, place, basis, shock, also, action = "Click for the sentence", className, style }: HoverCardProps) {
   const nature = NATURE_WORD[facts.nature];
   const rows: [string, string][] = [];
   if (facts.share != null) rows.push(["Stated share", `${facts.share}%`]);
@@ -84,6 +86,7 @@ export function NodeHoverCard({ name, facts, place, basis, shock, action = "Clic
       </p>
       <p className="mt-1 text-[13px] font-semibold leading-snug">{name}</p>
       {place && <p className="mt-0.5 text-[11px] text-muted-foreground">{place}{basis ? ` · ${basis}` : ""}</p>}
+      {also && <p className="mt-0.5 text-[11px] text-muted-foreground">{also}</p>}
       {nature && <p className="mt-1 text-[11px] font-medium text-foreground">{nature}: not drawn as a flow</p>}
       {rows.length > 0 && (
         <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">

@@ -10,6 +10,10 @@ what is missing, measured: `docs/data-estate.md`. History to 27 Nov 2026: `docs/
 - [x] Options: Yahoo Finance or Firecrawl, not Cboe (owner, 27 Nov).
 - [ ] Email sender domain for waitlist receipt and approval emails.
 
+## Done on request, outside the order
+
+- [x] Supply chain page (owner, 15 Dec): "What stands out" list in the Evidence tab, a brief and previous/next stepping for an open name, and linked highlighting of a company listed under several relations. Open note: an auditor named as a supplier by many companies leads the shared-supplier line (Apple: Ernst & Young); it is what the filings state, not filtered.
+
 ## Now: investor-data pages, accurate and complete (owner, 27 to 28 Nov)
 
 Every company page rebuilt from the documents already stored: no AI credit, nothing collected anew.

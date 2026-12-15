@@ -15,7 +15,8 @@ import { OffscreenCue, type Cue } from "@/components/supply/off-screen-cue";
 import { holdInPlace, releaseReserve } from "@/components/supply/scroll-to";
 import { SectionNav } from "@/components/supply/section-nav";
 import { ExposureList, isSupplyTab, litImpactKeys, NameList, NodeEvidence, ShockPanel, SupplyAnalysis } from "@/components/supply/supply-analysis";
-import { RELATION_ONE, type Overlay } from "@/components/supply/supply-map-meta";
+import { RELATION_ONE, RELATION_ORDER, type Overlay } from "@/components/supply/supply-map-meta";
+import { NameStepper, StandOut } from "@/components/supply/supply-insights";
 import { SupplyNetwork } from "@/components/supply/supply-network";
 import { allSignalsQuery, ConcentrationHistory, EcosystemBasket, FragilityTable, RegionShockPanel } from "@/components/supply/supply-plus";
 import { DependencyCard, SupplyNotePanel } from "@/components/supply/supply-pro";
@@ -33,6 +34,7 @@ import { countryOf } from "@/lib/supply/place-kind";
 import { buildChain, type ChainFlow, type TaggedShare } from "@/lib/supply/chain";
 import { focusGraph, nodeRisk, RELATIONS, secondOrder, simulateShock, statedRegions, type FiscalBook, type GraphNode, type ProLink, type Relation, type RiskLink } from "@/lib/supply/core";
 import { exposureSummary } from "@/lib/supply/describe";
+import { buildInsights } from "@/lib/supply/insights";
 import { isolationParam, nextIsolation, nodeId, parseIsolation, resolveIsolation, type IsolateContext } from "@/lib/supply/isolate";
 import type { IsolateRequest } from "@/lib/supply/isolate-contract";
 import { concentrationCell, exposureWords, hotspotCell, singleSourceCell, stripFacts } from "@/lib/supply/strip";
@@ -203,6 +205,8 @@ function SupplyChainPage() {
     };
   }, [risks, graph, revenue, fiscal]);
   const strip = useMemo(() => stripFacts(ticker, graph, all as ProLink[], names), [ticker, graph, all, names]);
+  /* what stands out, from the same rows the map draws; shown in the evidence tab before a name is picked */
+  const insights = useMemo(() => buildInsights({ focus: ticker, focusName, graph, risks, all, exposure: summary.exposure, today }), [ticker, focusName, graph, risks, all, summary.exposure, today]);
   // What the globe tints: every country the company's links and signals tie it to.
   const exposureRows = useMemo(
     () => countryExposure((all as ProLink[]).filter((l) => l.ticker === ticker || l.counterparty_ticker === ticker), (signals ?? []).filter((x) => x.ticker === ticker), revenue, { ticker, names })
@@ -242,6 +246,24 @@ function SupplyChainPage() {
     navigate({ search: { t: tk, view: view === "network" ? undefined : view, overlay: overlay === "none" ? undefined : overlay, depth: depth === 2 ? 2 : undefined, tab: tab === "evidence" ? undefined : tab }, ...COMPANY_NAV });
     setCue({ target: "supply-map", label: `Now mapping ${names[tk] ?? tk}`, action: "Map", n: Date.now() });
   }, [navigate, view, overlay, depth, tab, names]);
+  /* The names in map order (suppliers, customers, partners, competitors, then second order), for stepping through them
+     from the evidence panel. While something is isolated and the open name is inside it, the steps stay inside it. */
+  const order = useMemo(() => {
+    const every = [...RELATION_ORDER.flatMap((r) => graph.filter((n) => n.relation === r)), ...hop2].map((n) => n.key);
+    const inside = isolated ? every.filter((k) => isolated.lit.has(k)) : every;
+    const narrowed = isolated != null && selected != null && inside.includes(selected);
+    return { keys: narrowed ? inside : every, scope: narrowed ? "isolated" : null };
+  }, [graph, hop2, isolated, selected]);
+  const step = (by: -1 | 1) => {
+    const at = selected ? order.keys.indexOf(selected) : -1;
+    const next = order.keys[(at + by + order.keys.length) % order.keys.length];
+    if (next) pick(next);
+  };
+  /* a flag lit from the evidence panel shows on the map, which can be out of view: say so instead of scrolling */
+  const flagFromPanel = (o: Overlay) => {
+    setOverlay(o);
+    if (o !== "none") setCue({ target: "supply-map", label: "Flagged on the map", action: "Map", n: Date.now() });
+  };
   const toggle = (r: Relation) =>
     setVisible((v) => {
       const n = new Set(v);
@@ -362,10 +384,16 @@ function SupplyChainPage() {
               view === "chain" && chain ? (
                 <ChainEvidence chain={chain} isolated={isolated} names={names} onFocus={(tk) => go(tk)} onOpenText={openLink} onOpenTag={openTag} />
               ) : sel ? (
-                <NodeEvidence sel={sel} focusName={focusName} risk={risks[sel.key]} names={names} covered={covered} all={all} today={today}
-                  isolated={isolated?.node === sel.key} onIsolate={onIsolate} onOpen={openLink} onGo={(tk) => go(tk)} onShock={(tk) => { setShockSrc(tk); setTab("shock"); }} />
+                <>
+                  <NameStepper index={Math.max(0, order.keys.indexOf(sel.key))} total={order.keys.length} scope={order.scope} onAll={() => pick(null)} onStep={step} />
+                  <NodeEvidence sel={sel} focus={ticker} focusName={focusName} graph={graph} risk={risks[sel.key]} names={names} covered={covered} all={all} today={today}
+                    isolated={isolated?.node === sel.key} onIsolate={onIsolate} onOpen={openLink} onPick={pick} onGo={(tk) => go(tk)} onShock={(tk) => { setShockSrc(tk); setTab("shock"); }} />
+                </>
               ) : (
-                <NameList nodes={nodes} risks={risks} isolated={isolated} onPick={pick} onClear={clearIsolation} />
+                <>
+                  {!isolated && <StandOut insights={insights} overlay={overlay} onFlag={flagFromPanel} onPick={pick} />}
+                  <NameList nodes={nodes} risks={risks} isolated={isolated} onPick={pick} onClear={clearIsolation} />
+                </>
               )
             }
             exposure={<ExposureList focusName={focusName} exposure={summary.exposure} others={summary.others} names={names} isolated={isolated} onOpen={openLink} />}

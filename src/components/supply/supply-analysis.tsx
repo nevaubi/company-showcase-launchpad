@@ -24,6 +24,7 @@ import { externalLogo, impactKey, RELATION_ONE } from "./supply-map-meta";
 import { figure, RelationMark } from "./supply-marks";
 import { DeepVerify, FreshnessBadge } from "./supply-plus";
 import { ConfidenceBadge } from "./supply-pro";
+import { NodeBrief } from "./supply-insights";
 import { quoteShown } from "@/lib/supply/quote-cut";
 
 const TAB_LABEL: Record<SupplyTab, string> = { evidence: "Evidence", exposure: "Exposure", shock: "Shock", changes: "Changes", reactions: "Moves" };
@@ -58,7 +59,11 @@ function RiskBadges({ r }: { r?: NodeRisk }) {
 
 export interface NodeEvidenceProps {
   sel: GraphNode | HopNode;
+  /** the mapped company's ticker */
+  focus: string;
   focusName: string;
+  /** the first-order names on the map, to find the same company under another relation */
+  graph: GraphNode[];
   risk: NodeRisk | undefined;
   names: Record<string, string>;
   covered: Set<string>;
@@ -68,12 +73,14 @@ export interface NodeEvidenceProps {
   isolated: boolean;
   onIsolate: (request: IsolateRequest) => void;
   onOpen: OpenLink;
+  /** open another name on the map */
+  onPick: (key: string) => void;
   onGo: (ticker: string) => void;
   onShock: (ticker: string) => void;
 }
 
 /** Everything the filings say about one name: who states it, the figures that sentence states, the sentence, and its source. */
-export function NodeEvidence({ sel, focusName, risk, names, covered, all, today, isolated, onIsolate, onOpen, onGo, onShock }: NodeEvidenceProps) {
+export function NodeEvidence({ sel, focus, focusName, graph, risk, names, covered, all, today, isolated, onIsolate, onOpen, onPick, onGo, onShock }: NodeEvidenceProps) {
   const second = "hop" in sel;
   const links = sel.links as RiskLink[];
   return (
@@ -92,6 +99,7 @@ export function NodeEvidence({ sel, focusName, risk, names, covered, all, today,
         </button>
       </div>
       <RiskBadges r={risk && sel.relation === "competitor" ? { ...risk, nature: "trade" } : risk} />
+      <NodeBrief sel={sel} focus={focus} focusName={focusName} risk={risk} graph={graph} all={all} names={names} today={today} onPick={onPick} onGo={onGo} />
       <div className="flex flex-wrap gap-2">
         {sel.ticker && covered.has(sel.ticker) && <Button size="xs" variant="outline" onClick={() => onGo(sel.ticker as string)} title={`Map ${sel.name}'s own supply chain`}>Map {sel.ticker}<ArrowRight /></Button>}
         {sel.ticker && <Button size="xs" variant="outline" onClick={() => onShock(sel.ticker as string)} title={`Simulate a shock at ${sel.name}`}><Zap />Shock {sel.ticker}</Button>}

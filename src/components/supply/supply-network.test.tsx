@@ -34,6 +34,18 @@ describe("SupplyNetwork", () => {
     expect(onSelect).toHaveBeenCalledWith("supplier:TSMC");
   });
 
+  it("lights the same company's other card and says the other relation", () => {
+    const tied = [...graph, node("partner", "TSMC")];
+    render(<SupplyNetwork {...props} graph={tied} />);
+    const supplier = screen.getByRole("button", { name: /^TSMC, supplier, also a partner, single source/ });
+    const partner = screen.getByRole("button", { name: /^TSMC, partner, also a supplier/ });
+    expect(partner.closest("[data-card]")).not.toHaveAttribute("data-twin");
+    fireEvent.mouseEnter(supplier);
+    expect(partner.closest("[data-card]")).toHaveAttribute("data-twin", "true");
+    expect(supplier.closest("[data-card]")).not.toHaveAttribute("data-twin");
+    expect(screen.getByRole("button", { name: /^AMD, competitor/ }).closest("[data-card]")).not.toHaveAttribute("data-twin");
+  });
+
   it("marks the selected card as pressed", () => {
     render(<SupplyNetwork {...props} selected="competitor:AMD" />);
     expect(screen.getByRole("button", { name: /^AMD, competitor/ })).toHaveAttribute("aria-pressed", "true");
