@@ -256,3 +256,14 @@ export const getIrHtml = createServerFn({ method: "GET" })
     }
     return { html, contentType: "text/html", sourceUrl: row.source_url, rendition: !!row.rendition_path, title: row.title };
   });
+
+/** A data vendor's segment and KPI series for a company with no figures of its own yet (stored file only). */
+export const getVendorKpis = createServerFn({ method: "GET" })
+  .middleware([requireAppAccess])
+  .inputValidator((d: unknown) => z.object({ ticker: tickerSchema }).parse(d))
+  .handler(async ({ data }) => {
+    const { coverageOf } = await import("@/lib/coverage");
+    if (!coverageOf(data.ticker)) return { kpis: null, why: "none" as const };
+    const { readVendorKpis } = await import("@/lib/ir/vendor-kpis.server");
+    return readVendorKpis(data.ticker);
+  });

@@ -13,6 +13,7 @@ import { IrChecksDrawer } from "@/components/ir/checks-drawer";
 import { CheckDot } from "@/components/ir/marks";
 import { IrPanel } from "@/components/ir/panel";
 import { IrStandardKpis } from "@/components/ir/standard-kpis";
+import { IrVendorKpis } from "@/components/ir/vendor-kpis";
 import { IrStatements, type StatementsSummary } from "@/components/ir/statements";
 import { FilingDetailView } from "@/components/financials/filing-detail";
 import { DASH, IR } from "@/components/ir/typography";
@@ -48,6 +49,8 @@ const pageSearch = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
   freq: z.enum(["q", "y", "m"]).optional(),
+  // quarterly or annual columns of the vendor's segments and KPIs (shown where the company has no figures of its own)
+  vendor: z.enum(["q", "y"]).optional(),
 });
 
 export const Route = createFileRoute("/_authenticated/app/companies/$ticker/ir")({
@@ -78,7 +81,7 @@ export const Route = createFileRoute("/_authenticated/app/companies/$ticker/ir")
 function IrPage() {
   const { ticker: raw } = Route.useParams();
   const ticker = raw.toUpperCase();
-  const { line, period, freq } = Route.useSearch();
+  const { line, period, freq, vendor } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const focus = useMemo(
     () => (line && period ? { line, period, freq: freq ?? ("q" as const) } : undefined),
@@ -234,6 +237,8 @@ function IrPage() {
         store={store.data?.documents}
         focus={focus}
         onFocusDone={clearFocus}
+        vendorFreq={vendor ?? "q"}
+        onVendorFreq={(f) => void navigate({ search: (old) => ({ ...old, vendor: f === "q" ? undefined : f }), replace: true, resetScroll: false })}
       />
     </>
   );
@@ -250,12 +255,16 @@ export function IrPageView({
   store,
   focus,
   onFocusDone,
+  vendorFreq = "q",
+  onVendorFreq,
 }: {
   ticker: string;
   data: IrPageData;
   store?: StoreDoc[];
   focus?: IrFocus;
   onFocusDone?: () => void;
+  vendorFreq?: "q" | "y";
+  onVendorFreq?: (f: "q" | "y") => void;
 }) {
   const hasSeries = !!data.payload && data.payload.series.length > 0;
   const [checks, setChecks] = useState<{ open: boolean; section?: string; visible?: StatementsSummary["checks"] }>({ open: false });
@@ -313,6 +322,8 @@ export function IrPageView({
           </div>
         </IrPanel>
       )}
+      {/* No figures of our own and no single period asked for: the stored vendor series stand in, named as the vendor's. */}
+      {!hasSeries && !data.requestedPeriod && <IrVendorKpis ticker={ticker} freq={vendorFreq} onFreq={(f) => onVendorFreq?.(f)} />}
       <IrXbrlBreakdowns ticker={ticker} />
       <IrDocuments ticker={ticker} documents={data.documents} images={data.images} store={store} />
       {data.payload && (
