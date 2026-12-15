@@ -90,7 +90,7 @@ export async function ensureReport(admin: Admin, a: EnsureArgs, loadInputs: () =
     rowId = ex.id;
   } else {
     const { data: created, error } = await admin.from("reports").insert({
-      ticker: a.ticker, kind: a.kind, scope: a.scope, variant, options: options as unknown as Json,
+      ticker: a.ticker, kind: a.kind, scope: a.scope, variant, options: options as unknown as NonNullable<Json>,
       firm_id: a.scope === "firm" ? a.firmId : null, user_id: a.scope === "user" ? a.userId : null,
       status: "generating", started_at: now, requested_by: a.userId, data_version: version,
     }).select("id").single();
@@ -113,7 +113,7 @@ export async function ensureReport(admin: Admin, a: EnsureArgs, loadInputs: () =
     const content = await generateReportContent(a.kind, options, inputs, a.firmName);
     update = {
       status: "ready", content: content as unknown as Json, data_version: content.dataVersion, title: content.title,
-      options: options as unknown as Json, error: null, updated_at: new Date().toISOString(),
+      options: options as unknown as NonNullable<Json>, error: null, updated_at: new Date().toISOString(),
     };
   } catch (e) {
     errorMessage = (e as Error).message || "Report generation failed";

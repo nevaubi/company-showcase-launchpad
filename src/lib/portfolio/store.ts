@@ -53,7 +53,7 @@ export function useSavePortfolio() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (p: { id?: string; title: string; content: PortfolioContent }) => {
-      const content = p.content as unknown as Json;
+      const content = p.content as unknown as NonNullable<Json>;
       if (p.id) {
         const { error } = await supabase
           .from("documents")

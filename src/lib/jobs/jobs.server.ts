@@ -515,7 +515,7 @@ const JOBS: Record<JobName, () => Promise<JobResult>> = {
       const summary = summarize(def, obs);
       const { error } = await supabaseAdmin
         .from("macro_summaries")
-        .upsert({ series_id: def.id, summary: summary as unknown as Json, updated_at: summary.updatedAt });
+        .upsert({ series_id: def.id, summary: summary as unknown as NonNullable<Json>, updated_at: summary.updatedAt });
       if (error) throw new Error(error.message);
       return recent.length;
     });

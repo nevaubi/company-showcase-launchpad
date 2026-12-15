@@ -76,8 +76,8 @@ function BrandingPage() {
 
   const save = useMutation({
     mutationFn: async () => {
-      const patch: { branding: Json; name: string; updated_at: string; logo_data?: string | null } = {
-        branding: b as unknown as Json, name: name.trim(), updated_at: new Date().toISOString(),
+      const patch: { branding: NonNullable<Json>; name: string; updated_at: string; logo_data?: string | null } = {
+        branding: b as unknown as NonNullable<Json>, name: name.trim(), updated_at: new Date().toISOString(),
       };
       if (logoData !== undefined) patch.logo_data = logoData;
       const { error } = await supabase.from("firms").update(patch).eq("id", firm!.id);

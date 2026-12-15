@@ -299,7 +299,7 @@ const PHASES: Record<string, Phase> = {
         .map(([d, n, net, ex, gross, hits]) => ({ i: idx.get(d) ?? -1, n, net, ex, gross, hits }))
         .filter((r) => r.i >= 0);
       const partial = variantPartial(variant, days, ctx.dates, ctx.regime);
-      const row = { variant, as_of: asOf, stats: { partial, executionVersion: EXECUTION_VERSION } as unknown as Json, updated_at: nowIso() };
+      const row = { variant, as_of: asOf, stats: { partial, executionVersion: EXECUTION_VERSION } as unknown as NonNullable<Json>, updated_at: nowIso() };
       // Concurrent retries cannot replace metadata once the publish phase has finalized this session.
       const updated = await db().from("setup_variant_stats").update(row).eq("variant", variant).or(`as_of.lt.${asOf},and(as_of.eq.${asOf},stats->>executionVersion.is.null)`).select("variant").throwOnError();
       if (!updated.data.length)
@@ -325,7 +325,7 @@ const PHASES: Record<string, Phase> = {
       return variantMeta(p, L ? { n: L.n, avgNet: round(L.avg_net, 5), avgExSpy: round(L.avg_ex, 5), hit: L.n ? round(L.hits / L.n, 4) : null, since: L.first_seen } : { n: 0, avgNet: null, avgExSpy: null, hit: null, since: null });
     });
     for (let k = 0; k < variants.length; k += 20)
-      await db().from("setup_variant_stats").upsert(variants.slice(k, k + 20).map((v) => ({ variant: v.key, as_of: asOf, stats: { executionVersion: EXECUTION_VERSION, partial: parts.find((p) => p.key === v.key), meta: v } as unknown as Json, updated_at: nowIso() })));
+      await db().from("setup_variant_stats").upsert(variants.slice(k, k + 20).map((v) => ({ variant: v.key, as_of: asOf, stats: { executionVersion: EXECUTION_VERSION, partial: parts.find((p) => p.key === v.key), meta: v } as unknown as NonNullable<Json>, updated_at: nowIso() })));
     const sigs = await selectAll((a, b) => db().from("setup_signals").select("ticker, variant, fired_at, name, sector, strength, detail, price, atr, spark, context").eq("last_seen", asOf).gte("fired_at", ctx.dates[D - LIVE_BARS]).order("ticker").order("variant").order("fired_at").range(a, b));
     const liveF: LiveFiring[] = sigs
       .filter((s) => s.variant !== PAIR_KEY)
@@ -339,7 +339,7 @@ const PHASES: Record<string, Phase> = {
       executionVersion: EXECUTION_VERSION, generatedAt: nowIso(), asOf, companies: count ?? 0, regime: today, oosStart: OOS_START, gate: GATE, variants, setups,
       pairsProven: !!variants.find((v) => v.key === PAIR_KEY)?.passed, pairs, market, source: "daily",
     };
-    const { error } = await db().from("setup_results").upsert({ as_of: asOf, generated_at: payload.generatedAt, payload: payload as unknown as Json });
+    const { error } = await db().from("setup_results").upsert({ as_of: asOf, generated_at: payload.generatedAt, payload: payload as unknown as NonNullable<Json> });
     if (error) throw new Error(error.message);
     await db().from("setup_results").delete().lt("as_of", ctx.dates[Math.max(0, D - 30)]);
     await advance(asOf, "publish", "bots");

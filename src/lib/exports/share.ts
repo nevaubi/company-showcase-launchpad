@@ -36,7 +36,7 @@ export async function createShare(c: Omit<SharedContent, "version" | "public" | 
   const content: SharedContent = { ...c, version: 1, public: true, created: new Date().toISOString() };
   const { data, error } = await supabase
     .from("documents")
-    .insert({ user_id: userId, kind: SHARE_KIND, title: c.title.slice(0, 200) || "Shared chart", ticker: c.ticker ?? null, content: content as unknown as Json })
+    .insert({ user_id: userId, kind: SHARE_KIND, title: c.title.slice(0, 200) || "Shared chart", ticker: c.ticker ?? null, content: content as unknown as NonNullable<Json> })
     .select("id")
     .single();
   if (error) throw error;

@@ -110,7 +110,7 @@ function scheduleSave() {
     try {
       const { data: auth } = await supabase.auth.getUser();
       if (!auth.user) return;
-      const content = state as unknown as Json;
+      const content = state as unknown as NonNullable<Json>;
       if (rowId) {
         await supabase
           .from("documents")
