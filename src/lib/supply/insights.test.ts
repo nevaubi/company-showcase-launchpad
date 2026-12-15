@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { focusGraph, nodeRisk, type ProLink, type RiskLink } from "./core";
-import { alsoNamedBy, buildInsights, otherTies, statedBy, tieGroups } from "./insights";
+import { alsoNamedBy, buildInsights, mapShape, otherTies, statedBy, tieGroups, tieWords } from "./insights";
 import { displayName } from "./name-fit";
 
 /* names are written as the map's cards write them */
@@ -51,7 +51,8 @@ describe("supply insights", () => {
 
   it("writes a line only where rows stand behind it, each naming its map nodes", () => {
     const out = buildInsights(input);
-    expect(kinds(out)).toEqual(["sole", "both", "ties", "sharedSuppliers", "hotspot", "stale"]);
+    expect(kinds(out)).toEqual(["share10", "sole", "hotspot", "both", "ties", "sharedSuppliers", "stale"]);
+    expect(out.find((i) => i.kind === "share10")).toMatchObject({ headline: "1 name carries a stated share of 10% or more", flag: "concentration", bar: { part: 1, whole: graph.length }, names: [{ key: "customer:HPE", note: "12%" }] });
     const by = Object.fromEntries(out.map((i) => [i.kind, i]));
     expect(by.sole.headline).toBe("1 tie with sole-source wording");
     expect(by.sole.names).toEqual([{ key: "supplier:TSM", name: TSMC, relation: "supplier", note: "NVIDIA says so" }]);
@@ -70,6 +71,57 @@ describe("supply insights", () => {
     expect(top.kind).toBe("top");
     expect(top.headline).toBe(`${HPE} is 75% of the $8.0B in stated or estimated exposure`);
     expect(top.names.map((n) => n.note)).toEqual(["$6.0B · 75%", "$2.0B · 25%"]);
+  });
+
+  it("draws the largest name's part of the dollars, then each other name's", () => {
+    const top = buildInsights({ ...input, exposure: [{ n: node("customer:HPE"), d: 6e9 }, { n: node("customer:MSFT"), d: 2e9 }] })[0];
+    expect(top.bar).toEqual({ part: 6e9, whole: 8e9 });
+    expect(top.segments).toEqual([0.75, 0.25]);
+  });
+
+  it("names the place most sentences name only when two names share it, and never the United States", () => {
+    const more: ProLink[] = [...all, L({ counterparty: "Foxconn", regions: ["Taiwan", "California"] }), L({ counterparty: "Samsung", regions: ["South Korea"] })];
+    const g = focusGraph("NVDA", more, names);
+    const r = Object.fromEntries(g.map((n) => [n.key, nodeRisk(n.links as RiskLink[], {})]));
+    const line = buildInsights({ ...input, graph: g, risks: r, all: more }).find((i) => i.kind === "place")!;
+    expect(line.headline).toBe("Taiwan is named in the sentences of 2 names, more than any other place outside the United States");
+    expect(line.detail).toBe("Then South Korea (1). Countries and regions as the sentences write them; a state or a city counts toward its country.");
+    expect(line.names.map((n) => n.name).sort()).toEqual([displayName("Foxconn", null), TSMC].sort());
+    expect(line.bar).toEqual({ part: 2, whole: g.length });
+    expect(kinds(buildInsights(input))).not.toContain("place");
+    // a region stays a region: "Asia-Pacific" is counted under its own name, never as a country
+    const apac: ProLink[] = [...all, L({ counterparty: "Foxconn", regions: ["Asia-Pacific"] }), L({ counterparty: "Samsung", regions: ["Asia-Pacific"] }), L({ counterparty: "Wistron", regions: ["Asia-Pacific", "Texas"] })];
+    const ga = focusGraph("NVDA", apac, names);
+    const ra = Object.fromEntries(ga.map((n) => [n.key, nodeRisk(n.links as RiskLink[], {})]));
+    expect(buildInsights({ ...input, graph: ga, risks: ra, all: apac }).find((i) => i.kind === "place")!.headline).toBe("Asia-Pacific is named in the sentences of 3 names, more than any other place outside the United States");
+  });
+
+  it("lists the ties only the other company's filing states", () => {
+    const more: ProLink[] = [...all, L({ ticker: "AMD", counterparty: "NVIDIA", counterparty_ticker: "NVDA", relation: "competitor" })];
+    const g = focusGraph("NVDA", more, names);
+    const r = Object.fromEntries(g.map((n) => [n.key, nodeRisk(n.links as RiskLink[], {})]));
+    const line = buildInsights({ ...input, graph: g, risks: r, all: more }).find((i) => i.kind === "oneWay")!;
+    expect(line.headline).toBe(`1 of ${g.length} ties is stated only by the other company's filing`);
+    expect(line.names.map((n) => n.key)).toEqual(["competitor:AMD"]);
+    expect(kinds(buildInsights(input))).not.toContain("oneWay");
+  });
+
+  it("puts the same company's other relations in words, for both map views", () => {
+    const t = tieWords(graph);
+    expect(t.get("customer:HPE")).toEqual({ keys: new Set(["competitor:HPE"]), words: "competitor" });
+    expect(t.get("competitor:HPE")?.words).toBe("customer");
+    expect(t.has("supplier:TSM")).toBe(false);
+    const three = focusGraph("NVDA", [...all, L({ counterparty: "HPE", counterparty_ticker: "HPE", relation: "partner" })], names);
+    expect(tieWords(three).get("customer:HPE")?.words).toBe("competitor and partner");
+  });
+
+  it("counts the make-up of the map", () => {
+    const shape = mapShape(graph, risks, "NVDA", ["supplier", "customer", "partner", "competitor"]);
+    expect(shape.total).toBe(graph.length);
+    expect(shape.relations).toEqual([{ relation: "supplier", count: 2 }, { relation: "customer", count: 2 }, { relation: "competitor", count: 1 }]);
+    expect(shape.stated).toEqual([{ by: "both", count: 1 }, { by: "own", count: 4 }]);
+    expect(shape.flows).toBe(1);
+    expect(shape.others).toBe(0);
   });
 
   it("says nothing about a company with no links", () => {

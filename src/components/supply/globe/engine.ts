@@ -469,6 +469,28 @@ export class GlobeEngine {
 
   /* ---------- frame loop ---------- */
   private schedule(): void { if (!this.raf && !this.destroyed) this.raf = requestAnimationFrame(this.tick); }
+  /**
+   * A copy of the map as it is shown now, for saving as a file: the base picture where it sits (moved and scaled as on
+   * screen), then links, badges and names drawn again on a fresh sheet with only logos whose pixels may be read back
+   * (a logo fetched from another site would make the file unreadable; its badge shows letters in the copy).
+   */
+  picture(): HTMLCanvasElement | null {
+    if (!this.palette || this.w <= 1) return null;
+    const out = document.createElement('canvas'), top = document.createElement('canvas');
+    for (const c of [out, top]) { c.width = this.canvas.width; c.height = this.canvas.height; }
+    const octx = out.getContext('2d'), tctx = top.getContext('2d');
+    if (!octx || !tctx) return null;
+    const t = this.base.style.transform;
+    if (t) { const m = new DOMMatrix(t); octx.setTransform(m.a, m.b, m.c, m.d, m.e * this.dpr, m.f * this.dpr); }
+    octx.drawImage(this.base, 0, 0);
+    octx.setTransform(1, 0, 0, 1, 0, 0);
+    const shown = this.ctx;
+    this.ctx = tctx as Ctx; this.atlas.clean = true;
+    try { this.draw(); } finally { this.ctx = shown; this.atlas.clean = false; }
+    octx.drawImage(top, 0, 0);
+    this.invalidate();
+    return out;
+  }
   private invalidate(base = false): void { if (base) { this.dirtyBase = true; this.baseStale = true; } this.dirtyTop = true; this.schedule(); }
   private tick = (now: number): void => {
     this.raf = 0;

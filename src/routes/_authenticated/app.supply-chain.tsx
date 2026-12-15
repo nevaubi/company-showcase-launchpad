@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSource } from "@/components/source/source-context";
 import { CompanyPicker } from "@/components/supply/company-picker";
 import { IssuerDisclosures } from "@/components/supply/issuer-disclosures";
+import { ExportImage } from "@/components/supply/export-image";
 import { FollowPanel } from "@/components/supply/follow-panel";
 import { OffscreenCue, type Cue } from "@/components/supply/off-screen-cue";
 import { holdInPlace, releaseReserve } from "@/components/supply/scroll-to";
@@ -34,7 +35,7 @@ import { countryOf } from "@/lib/supply/place-kind";
 import { buildChain, type ChainFlow, type TaggedShare } from "@/lib/supply/chain";
 import { focusGraph, nodeRisk, RELATIONS, secondOrder, simulateShock, statedRegions, type FiscalBook, type GraphNode, type ProLink, type Relation, type RiskLink } from "@/lib/supply/core";
 import { exposureSummary } from "@/lib/supply/describe";
-import { buildInsights } from "@/lib/supply/insights";
+import { buildInsights, mapShape } from "@/lib/supply/insights";
 import { isolationParam, nextIsolation, nodeId, parseIsolation, resolveIsolation, type IsolateContext } from "@/lib/supply/isolate";
 import type { IsolateRequest } from "@/lib/supply/isolate-contract";
 import { concentrationCell, exposureWords, hotspotCell, singleSourceCell, stripFacts } from "@/lib/supply/strip";
@@ -44,8 +45,11 @@ import { resolveSelection, selectionParam, SUPPLY_OVERLAYS, SUPPLY_VIEWS, supply
 import { useSessionState } from "@/lib/use-session-state";
 import { cn } from "@/lib/utils";
 
+import type { GlobeCapture } from "@/components/supply/supply-globe";
+
 const SupplyGlobe = lazy(() => import("@/components/supply/supply-globe"));
 
+const FLAG_WORDS: Record<Exclude<Overlay, "none">, string> = { single: "single source", concentration: "share of 10% or more", geo: "hotspot region", dollars: "dollar figure" };
 const isView = (v: unknown): v is SupplyView => typeof v === "string" && (SUPPLY_VIEWS as readonly string[]).includes(v);
 const isOverlay = (v: unknown): v is Overlay => typeof v === "string" && (SUPPLY_OVERLAYS as readonly string[]).includes(v);
 const isDepth = (v: unknown): v is number => v === 1 || v === 2;
@@ -207,6 +211,13 @@ function SupplyChainPage() {
   const strip = useMemo(() => stripFacts(ticker, graph, all as ProLink[], names), [ticker, graph, all, names]);
   /* what stands out, from the same rows the map draws; shown in the evidence tab before a name is picked */
   const insights = useMemo(() => buildInsights({ focus: ticker, focusName, graph, risks, all, exposure: summary.exposure, today }), [ticker, focusName, graph, risks, all, summary.exposure, today]);
+  const shape = useMemo(() => mapShape(graph, risks, ticker, RELATION_ORDER), [graph, risks, ticker]);
+  /* pictures: the map as it is drawn now, and the list of what stands out, each with a title and a source line */
+  const mapBox = useRef<HTMLDivElement>(null);
+  const standOutBox = useRef<HTMLDivElement>(null);
+  const globeCapture = useRef<GlobeCapture | null>(null);
+  const newestFiled = useMemo(() => graph.flatMap((n) => n.links).reduce((m, l) => (l.filed > m ? l.filed : m), ""), [graph]);
+  const sourceLine = `Source: SEC filings (10-K, 10-Q), each link quoted from the filing${newestFiled ? `; newest filing read ${fmtDate(newestFiled)}` : ""}. FiledUnder, filedunder.ai, ${fmtDate(today)}.`;
   // What the globe tints: every country the company's links and signals tie it to.
   const exposureRows = useMemo(
     () => countryExposure((all as ProLink[]).filter((l) => l.ticker === ticker || l.counterparty_ticker === ticker), (signals ?? []).filter((x) => x.ticker === ticker), revenue, { ticker, names })
@@ -323,7 +334,15 @@ function SupplyChainPage() {
 
       <section id="supply-map" data-section="Supply map" aria-label="Map" className={cn("@container", ANCHOR)}>
         <div className="mb-2">
-          <MapToolbar view={view} onView={setView} show={show} onShow={onShow} depth={depth} onDepth={setDepth} overlay={overlay} onOverlay={setOverlay}
+          <MapToolbar extra={drawn && !isLoading && !failed ? (
+            <ExportImage of="the map" name={[ticker, "supply chain", view]} target={() => mapBox.current}
+              layers={() => { const g = view === "globe" ? globeCapture.current?.() : null; return g ? [g] : []; }}
+              frame={() => ({
+                title: `${focusName} (${ticker}): supply chain ${view === "chain" ? "value chain" : view === "globe" ? "on the map" : "network"}`,
+                subtitle: [`${graph.length} named counterparties from ${statements.length} filing statements`, view !== "chain" && depth === 2 ? "with second-order names" : "", isolated?.label ? `isolated: ${isolated.label}` : "", view !== "chain" && sel ? `selected: ${sel.name}` : "", view !== "chain" && overlay !== "none" ? `flagged: ${FLAG_WORDS[overlay]}` : ""].filter(Boolean).join(" · "),
+                footer: sourceLine,
+              })} />
+          ) : null} view={view} onView={setView} show={show} onShow={onShow} depth={depth} onDepth={setDepth} overlay={overlay} onOverlay={setOverlay}
             chainDepth={chainDepth} onChainDepth={setChainDepth} chainSize={chainSize} onChainSize={setChainSize} />
         </div>
         {/* Beside each other once the section is wide enough for the map to keep its columns (the sidebar and a docked
@@ -331,7 +350,7 @@ function SupplyChainPage() {
             sits beside or below the control that was pressed, never above it. */}
         <div className="grid grid-cols-1 items-start gap-4 @[1060px]:grid-cols-[minmax(0,1fr)_380px]">
           <div className="grid min-w-0 grid-cols-1 gap-4">
-            <div className={cn("min-w-0 border-y bg-card/40", (isLoading || failed || !drawn) && "h-[560px]")}>
+            <div ref={mapBox} className={cn("min-w-0 border-y bg-card/40", (isLoading || failed || !drawn) && "h-[560px]")}>
               {failed ? (
                 <div role="alert" className="grid h-full place-content-center gap-3 p-6 text-center text-sm text-muted-foreground">Supply-chain records are temporarily unavailable.<Button variant="outline" size="sm" className="mx-auto" onClick={() => linksQuery.refetch()}>Retry</Button></div>
               ) : isLoading ? (
@@ -361,7 +380,7 @@ function SupplyChainPage() {
                     <ClientOnly fallback={<Skeleton className="h-[560px] w-full rounded-none" />}>
                       <Suspense fallback={<Skeleton className="h-[560px] w-full rounded-none" />}>
                         <SupplyGlobe focus={focus} graph={graph} hop2={hop2} visible={visible} selected={selected} onSelect={pick} overlay={overlay} risks={risks} impacts={impactMap}
-                          rows={exposureRows} country={country} onCountry={setCountry} isolate={isolated?.lit ?? null} isolateLabel={isolated?.label ?? null} onIsolate={onIsolate} />
+                          rows={exposureRows} country={country} onCountry={setCountry} isolate={isolated?.lit ?? null} isolateLabel={isolated?.label ?? null} onIsolate={onIsolate} capture={globeCapture} />
                       </Suspense>
                     </ClientOnly>
                   ) : (
@@ -391,7 +410,13 @@ function SupplyChainPage() {
                 </>
               ) : (
                 <>
-                  {!isolated && <StandOut insights={insights} overlay={overlay} onFlag={flagFromPanel} onPick={pick} />}
+                  {!isolated && (
+                    <div ref={standOutBox}>
+                      <StandOut insights={insights} shape={shape} overlay={overlay} onFlag={flagFromPanel} onPick={pick}
+                        action={<ExportImage compact of="what stands out" name={[ticker, "supply chain", "what stands out"]} target={() => standOutBox.current}
+                          frame={() => ({ title: `${focusName} (${ticker}): what stands out in its supply chain`, subtitle: `${graph.length} named counterparties from ${statements.length} filing statements. Counts and shares of the filing sentences, not a score.`, footer: sourceLine })} />} />
+                    </div>
+                  )}
                   <NameList nodes={nodes} risks={risks} isolated={isolated} onPick={pick} onClear={clearIsolation} />
                 </>
               )

@@ -14,7 +14,7 @@ import { figure, LineSample, NodeHoverCard, RelationMark } from "./supply-marks"
 import type { GraphNode, HopNode, NodeRisk, Relation, ShockImpact } from "@/lib/supply/core";
 import type { IsolateProps } from "@/lib/supply/isolate-contract";
 import { groupTotals, NATURE_WORD, nodeFacts, type GroupTotals, type NodeFacts } from "@/lib/supply/describe";
-import { tieGroups } from "@/lib/supply/insights";
+import { tieWords } from "@/lib/supply/insights";
 import { bandLegend, cardNameLines, layoutNetwork, NET, type NetCard } from "@/lib/supply/network-layout";
 import { displayName } from "@/lib/supply/name-fit";
 import { fmtCompactUsd } from "@/lib/format";
@@ -211,17 +211,7 @@ export function SupplyNetwork({ focus, graph, hop2, visible, selected, onSelect,
 
   const active = hover ?? selected;
   /* the same company under another relation (a supplier that is also a partner): its cards light together */
-  const ties = useMemo(() => {
-    const m = new Map<string, { keys: Set<string>; words: string }>();
-    for (const g of tieGroups(graph)) {
-      for (const n of g) {
-        const rest = g.filter((x) => x.key !== n.key);
-        const words = rest.map((x) => SINGULAR[x.relation as Relation]);
-        m.set(n.key, { keys: new Set(rest.map((x) => x.key)), words: words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? "") });
-      }
-    }
-    return m;
-  }, [graph]);
+  const ties = useMemo(() => tieWords(graph), [graph]);
   const twins = active ? ties.get(active)?.keys : undefined;
   const outside = (n: GraphNode | HopNode) => impacts != null && !impactOf(impacts, n);
   const dimmed = (key: string) => isolate != null && !isolate.has(key);

@@ -14,6 +14,8 @@ what is missing, measured: `docs/data-estate.md`. History to 27 Nov 2026: `docs/
 
 - [x] Supply chain page (owner, 15 Dec): "What stands out" list in the Evidence tab, a brief and previous/next stepping for an open name, and linked highlighting of a company listed under several relations. Open note: an auditor named as a supplier by many companies leads the shared-supplier line (Apple: Ernst & Young); it is what the filings state, not filtered.
 
+- [x] Supply chain page, second pass (owner, 15 Dec): Globe pop-ups and the selected bar say "Also a partner on this map" (checked on NVDA, AAPL, MSFT, AMZN); What stands out is laid out as cards with bars, with three make-up bars above and three new lines (share of 10% or more, most-named place, ties only the other company states); an Image control saves or copies a PNG of the map (all three views) and of What stands out. Open notes: logos fetched from another site are letters or blank plates in a picture; link sentences mostly name regions ("Asia-Pacific"), so a country rarely leads the place line.
+
 ## Now: investor-data pages, accurate and complete (owner, 27 to 28 Nov)
 
 Every company page rebuilt from the documents already stored: no AI credit, nothing collected anew.

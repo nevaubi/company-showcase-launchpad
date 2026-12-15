@@ -12,7 +12,7 @@
 // toward the pointer, and never hands a zoom limit on to the page) and again once the pointer leaves the map; Ctrl or
 // ⌘ + wheel and two fingers always zoom; one finger pans the page until a tap has engaged the map.
 // Browser-only (canvas): the route loads this file lazily inside <ClientOnly>.
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Crosshair, Globe2, Map as MapIcon, Minus, Plus, RotateCcw, Waypoints, X } from "lucide-react";
 import { CompanyLogo } from "@/components/app/company-logo";
@@ -23,6 +23,7 @@ import { maxShare, NOT_TRADE, type GraphNode, type HopNode, type NodeRisk, type 
 import type { IsolateProps, IsolateRequest } from "@/lib/supply/isolate-contract";
 import { arcEnds, BASIS_LABEL, placeGraph, readHq, SOURCE_LABEL, statedPlaces, US_STATE_PLACES, US_STATES, type Centroid, type Hq, type HqFile, type Placed } from "@/lib/supply/geo";
 import { isTradeNode, nodeFacts, type NodeFacts } from "@/lib/supply/describe";
+import { tieWords } from "@/lib/supply/insights";
 import { sideBasis, type Basis } from "@/lib/supply/network-layout";
 import { fmtCompactUsd, fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -93,10 +94,13 @@ export interface SupplyGlobeProps extends IsolateProps {
   rows: CountryRow[];
   country: string | null;
   onCountry: (country: string | null) => void;
+  /** filled with a function that hands out the map as a picture (for the page's image export): where it sits and a copy of it */
+  capture?: MutableRefObject<GlobeCapture | null>;
 }
+export type GlobeCapture = () => { el: HTMLElement; canvas: HTMLCanvasElement } | null;
 
 type Tip =
-  | { kind: "node"; x: number; y: number; name: string; facts: NodeFacts; place: string; basis: string; picked: boolean; shock: string | null }
+  | { kind: "node"; x: number; y: number; name: string; facts: NodeFacts; place: string; basis: string; picked: boolean; shock: string | null; also: string | null }
   | { kind: "point" | "country"; x: number; y: number; title: string; lines: string[]; marks?: { relation: Relation | "focus"; name: string }[] };
 type TipUpdate = Tip | null | ((t: Tip | null) => Tip | null);
 /** The hover card keeps its own state: a pointer move updates this small element, not the whole globe component. */
@@ -108,7 +112,7 @@ const TipLayer = forwardRef<{ set: (t: TipUpdate) => void }, { size: () => { w: 
   const left = Math.max(8, Math.min(shown.x + 16, w - 296));
   /* below the pointer when there is room, otherwise above it */
   const pos = shown.y < h - 260 ? { left, top: Math.max(8, shown.y + 16) } : { left, bottom: Math.max(8, h - shown.y + 16) };
-  if (shown.kind === "node") return <NodeHoverCard name={shown.name} facts={shown.facts} place={shown.place} basis={shown.basis} shock={shown.shock} className="absolute" style={pos} action={shown.picked ? "Evidence is open" : "Click for the sentence"} />;
+  if (shown.kind === "node") return <NodeHoverCard name={shown.name} facts={shown.facts} place={shown.place} basis={shown.basis} shock={shown.shock} also={shown.also} className="absolute" style={pos} action={shown.picked ? "Evidence is open" : "Click for the sentence"} />;
   return (
     <div aria-hidden="true" data-supply-tip="" className="pointer-events-none absolute z-20 w-[260px] rounded-md border bg-popover p-3 text-xs text-popover-foreground shadow-lift" style={pos}>
       <p className="text-[13px] font-semibold leading-snug">{shown.title}</p>
@@ -125,6 +129,8 @@ const SEVERITY: Record<ShockImpact["severity"], string> = { high: "High impact",
 const rowWeight = (r: CountryRow) => r.links + r.hq + r.facilities * 1.5 + r.policy;
 const WIDTH_TEXT: Record<Basis, string> = { dollars: "the stated dollars", share: "the stated share", none: "" };
 const relationWord = (r: Relation | "focus") => (r === "focus" ? "this company" : RELATION_ONE[r].toLowerCase());
+/** "Also a competitor and partner on this map": the same words the Network view's pop-up uses. */
+const alsoLine = (words: string | undefined) => (words ? `Also a ${words} on this map` : null);
 const isHop = (n: GraphNode | HopNode): n is HopNode => (n as HopNode).hop === 2;
 /**
  * Initials plate for a name without a ticker. The trailing space keeps the logo lookup from landing on a covered
@@ -132,7 +138,7 @@ const isHop = (n: GraphNode | HopNode): n is HopNode => (n as HopNode).hop === 2
  */
 const plateKey = (name: string) => `${name.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase()} `;
 
-export default function SupplyGlobe({ focus, graph, hop2, visible, selected, onSelect, overlay, risks, impacts, rows, country, onCountry, isolate, isolateLabel, onIsolate }: SupplyGlobeProps) {
+export default function SupplyGlobe({ focus, graph, hop2, visible, selected, onSelect, overlay, risks, impacts, rows, country, onCountry, isolate, isolateLabel, onIsolate, capture }: SupplyGlobeProps) {
   const { data: hqFile, isLoading: hqLoading, isError: hqError, refetch: refetchHq } = useQuery(hqQuery);
   const hqMissing = !hqLoading && (hqError || !hqFile);
   const hq = useMemo(() => readHq(hqFile), [hqFile]);
@@ -167,6 +173,8 @@ export default function SupplyGlobe({ focus, graph, hop2, visible, selected, onS
   const nodeByKey = useMemo(() => new Map(nodes.map((n) => [n.key, n])), [nodes]);
   const rowByCountry = useMemo(() => new Map(rows.map((r) => [r.country, r])), [rows]);
   const lit = useCallback((key: string) => !isolate || isolate.has(key), [isolate]);
+  /* the same company under another relation (a supplier that is also a partner): said in its pop-up and in the selected bar, as the Network view does */
+  const ties = useMemo(() => tieWords(graph), [graph]);
 
   /* what a link's width stands for on each side: the same choice the Network view makes for its bands */
   const sides = useMemo(() => {
@@ -181,8 +189,8 @@ export default function SupplyGlobe({ focus, graph, hop2, visible, selected, onS
   }, [graph, risks]);
 
   /* ---------- engine lifetime ---------- */
-  const handlers = useRef<{ onSelect: typeof onSelect; onCountry: typeof onCountry; country: string | null; placedByKey: typeof placedByKey; nodeByKey: typeof nodeByKey; risks: typeof risks; rowByCountry: typeof rowByCountry; canonOfAtlas: typeof canonOfAtlas; home: Hq | undefined; selected: string | null; impacts: typeof impacts }>(null as never);
-  handlers.current = { onSelect, onCountry, country, placedByKey, nodeByKey, risks, rowByCountry, canonOfAtlas, home, selected, impacts };
+  const handlers = useRef<{ onSelect: typeof onSelect; onCountry: typeof onCountry; country: string | null; placedByKey: typeof placedByKey; nodeByKey: typeof nodeByKey; risks: typeof risks; rowByCountry: typeof rowByCountry; ties: typeof ties; canonOfAtlas: typeof canonOfAtlas; home: Hq | undefined; selected: string | null; impacts: typeof impacts }>(null as never);
+  handlers.current = { onSelect, onCountry, country, placedByKey, nodeByKey, risks, rowByCountry, ties, canonOfAtlas, home, selected, impacts };
   useEffect(() => {
     const canvas = canvasRef.current, base = baseRef.current, wrap = wrapRef.current;
     if (!canvas || !base || !wrap) return;
@@ -196,7 +204,7 @@ export default function SupplyGlobe({ focus, graph, hop2, visible, selected, onS
       }
       const hit = impactOf(h.impacts, node);
       const shock = h.impacts ? (hit ? `${SEVERITY[hit.severity]}${hit.revenuePct != null ? `, ${(hit.revenuePct * 100).toFixed(1)}% of revenue at risk` : ""}` : "Not reached by the shock") : null;
-      return { kind: "node", x, y, name: p.name, facts: nodeFacts(node, h.risks[p.key]), place: at.place, basis: `${BASIS_LABEL[at.basis]}${at.source ? `, ${SOURCE_LABEL[at.source]}` : ""}`, picked: h.selected === p.key, shock };
+      return { kind: "node", x, y, name: p.name, facts: nodeFacts(node, h.risks[p.key]), place: at.place, basis: `${BASIS_LABEL[at.basis]}${at.source ? `, ${SOURCE_LABEL[at.source]}` : ""}`, picked: h.selected === p.key, shock, also: alsoLine(h.ties.get(p.key)?.words) };
     };
     const listed = (points: GlobePoint[]) => {
       const byKey = handlers.current.nodeByKey;
@@ -253,6 +261,11 @@ export default function SupplyGlobe({ focus, graph, hop2, visible, selected, onS
   }, [setTip]);
 
   useEffect(() => { if (theme) engineRef.current?.setPalette(theme.palette); }, [theme]);
+  useEffect(() => {
+    if (!capture) return;
+    capture.current = () => { const el = wrapRef.current, canvas = engineRef.current?.picture(); return el && canvas ? { el, canvas } : null; };
+    return () => { capture.current = null; };
+  }, [capture]);
 
   /* ---------- scene ---------- */
   useEffect(() => {
@@ -483,7 +496,7 @@ export default function SupplyGlobe({ focus, graph, hop2, visible, selected, onS
           </p>
         )}
 
-        <div ref={jumpRef} className="absolute left-3 top-3 z-10 max-w-[calc(100%-5.5rem)]">
+        <div ref={jumpRef} data-export-skip="" className="absolute left-3 top-3 z-10 max-w-[calc(100%-5.5rem)]">
           <label className="sr-only" htmlFor="supply-globe-jump">Jump to a name on the map</label>
           <select id="supply-globe-jump" value={selected && placedByKey.has(selected) ? selected : ""} onChange={(e) => jump(e.target.value)}
             className="h-8 w-[240px] max-w-full rounded-md border bg-card px-2 text-xs shadow-paper transition-colors duration-150 hover:border-foreground/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -495,7 +508,7 @@ export default function SupplyGlobe({ focus, graph, hop2, visible, selected, onS
           </select>
         </div>
 
-        <div ref={controlsRef} role="group" aria-label="Map controls" data-agent-controls className="absolute right-3 top-3 z-10 flex flex-col divide-y overflow-hidden rounded-md border bg-card shadow-paper">
+        <div ref={controlsRef} role="group" aria-label="Map controls" data-agent-controls data-export-skip="" className="absolute right-3 top-3 z-10 flex flex-col divide-y overflow-hidden rounded-md border bg-card shadow-paper">
           <button type="button" className={control} aria-label="Zoom in" title="Zoom in" onClick={() => engineRef.current?.zoomBy(1.8)}><Plus className="size-3.5" /></button>
           <button type="button" className={control} aria-label="Zoom out" title="Zoom out" onClick={() => engineRef.current?.zoomBy(1 / 1.8)}><Minus className="size-3.5" /></button>
           <button type="button" className={control} aria-label="Back to the company" title={isolate ? "Fit the isolated names" : "Back to the company and its direct links"} onClick={() => frameContext()}><RotateCcw className="size-3.5" /></button>
@@ -505,10 +518,10 @@ export default function SupplyGlobe({ focus, graph, hop2, visible, selected, onS
         </div>
 
         {/* what is isolated and what is selected, docked at the foot of the map so they never cover a name that was just clicked */}
-        <div ref={dockRef} className="absolute bottom-3 left-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-1.5">
+        <div ref={dockRef} data-export-skip="" className="absolute bottom-3 left-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-1.5">
           {/* how the wheel and one finger behave right now: shown while the map holds them, and for a moment when a wheel passed over it */}
           {(wheelHint || engaged) && (
-            <p aria-hidden="true" data-globe-hint="" className="pointer-events-none rounded-md border bg-card px-2 py-1 text-[11px] text-muted-foreground shadow-paper">
+            <p aria-hidden="true" data-globe-hint="" data-export-skip="" className="pointer-events-none rounded-md border bg-card px-2 py-1 text-[11px] text-muted-foreground shadow-paper">
               {engaged ? <><span className="hidden [@media(pointer:fine)]:inline">Scroll zooms the map. Move the pointer away to scroll the page.</span><span className="[@media(pointer:fine)]:hidden">Map is active. Tap outside it to scroll the page.</span></> : "Click the map to zoom with the wheel, or hold Ctrl."}
             </p>
           )}
@@ -524,7 +537,7 @@ export default function SupplyGlobe({ focus, graph, hop2, visible, selected, onS
               <span className="flex min-w-0 items-center gap-1.5 py-1 pr-1">
                 <CompanyLogo ticker={selNode.ticker ?? plateKey(selNode.name)} src={externalLogo(selNode.domain, selNode.ticker)} size="xs" decorative />
                 <span className="min-w-0 truncate font-medium">{selNode.name}</span>
-                <span className="hidden shrink-0 text-muted-foreground sm:inline">{relationWord(selNode.relation)}{isHop(selNode) ? ", second order" : ""} · {selPlaced ? selPlaced.place : "not placed"}</span>
+                <span className="hidden shrink-0 text-muted-foreground sm:inline">{relationWord(selNode.relation)}{isHop(selNode) ? ", second order" : ""}{ties.has(selNode.key) ? `, also a ${ties.get(selNode.key)!.words}` : ""} · {selPlaced ? selPlaced.place : "not placed"}</span>
               </span>
               {onIsolate && (selIsolated
                 ? <button type="button" data-agent-click className={quiet} onClick={() => ask({ kind: "clear" })}><X aria-hidden="true" className="size-3.5" />Show all</button>

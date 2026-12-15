@@ -6,10 +6,10 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Flag } from "lucide-react";
 import type { GraphNode, HopNode, NodeRisk, Relation, SupplyLink } from "@/lib/supply/core";
 import { KIND_WORD, nodeFacts } from "@/lib/supply/describe";
 import { freshness } from "@/lib/supply/analytics";
-import { alsoNamedBy, otherTies, statedBy, type Insight } from "@/lib/supply/insights";
+import { alsoNamedBy, otherTies, statedBy, type Insight, type MapShape } from "@/lib/supply/insights";
 import { fmtCompactUsd, fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { RELATION_ONE, type Overlay } from "./supply-map-meta";
+import { RELATION_COLOR, RELATION_ONE, type Overlay } from "./supply-map-meta";
 import { RelationMark } from "./supply-marks";
 
 /** Names listed under one line; the rest are counted, and all of them are on the map. */
@@ -20,33 +20,84 @@ const FLAG_WORD: Record<Exclude<Overlay, "none">, string> = { single: "Single so
 const quiet = "inline-flex h-7 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] text-muted-foreground transition-colors duration-150 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none";
 const chipButton = "inline-flex h-7 max-w-full items-center gap-1.5 rounded border bg-card px-1.5 text-[11px] leading-4 shadow-paper transition-colors duration-150 hover:border-foreground/35 hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none";
 
-export function StandOut({ insights, overlay, onFlag, onPick }: {
+const STATED_WORD = { both: "Both companies' filings", own: "This company's filings only", theirs: "The other company's filing only" } as const;
+const STATED_TONE = { both: "bg-foreground", own: "bg-foreground/45", theirs: "bg-foreground/20" } as const;
+const share = (part: number, whole: number) => `${Math.max(0, Math.min(100, (part / whole) * 100))}%`;
+
+/** One labelled bar of the map's make-up: its segments in order, then what each stands for with its count. */
+function ShapeBar({ label, segments }: { label: string; segments: { key: string; words: string; count: number; mark: ReactNode; fill: { className?: string; color?: string } }[] }) {
+  const total = segments.reduce((t, x) => t + x.count, 0);
+  if (!total) return null;
+  return (
+    <div className="min-w-0">
+      <p className="eyebrow">{label}</p>
+      <div aria-hidden="true" className="mt-1.5 flex h-2 gap-px overflow-hidden rounded-sm">
+        {segments.map((x) => <span key={x.key} className={cn("h-full", x.fill.className)} style={{ width: share(x.count, total), background: x.fill.color }} />)}
+      </div>
+      <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
+        {segments.map((x) => <li key={x.key} className="inline-flex items-center gap-1">{x.mark}{x.words}<span className="num text-foreground">{x.count}</span></li>)}
+      </ul>
+    </div>
+  );
+}
+
+/** The make-up of the map above the lines: names per relation, whose filings state the ties, how many carry a figure. */
+function ShapeOfMap({ shape }: { shape: MapShape }) {
+  if (!shape.total) return null;
+  return (
+    <div data-section="Shape of the map" className="mb-3 grid grid-cols-1 gap-x-6 gap-y-3 rounded-md border bg-card/60 p-3 @2xl:grid-cols-3">
+      <ShapeBar label="Names by relation" segments={shape.relations.map((r) => ({ key: r.relation, words: RELATION_ONE[r.relation], count: r.count, mark: <RelationMark relation={r.relation} size={8} />, fill: { color: RELATION_COLOR[r.relation] } }))} />
+      <ShapeBar label="Stated by" segments={shape.stated.map((x) => ({ key: x.by, words: STATED_WORD[x.by], count: x.count, mark: <span aria-hidden="true" className={cn("size-2 rounded-[2px]", STATED_TONE[x.by])} />, fill: { className: STATED_TONE[x.by] } }))} />
+      <ShapeBar label="Figures in the filings" segments={[
+        { key: "with", words: "Stated share or flow", count: shape.flows, mark: <span aria-hidden="true" className="size-2 rounded-[2px] bg-foreground" />, fill: { className: "bg-foreground" } },
+        { key: "other", words: "Other stated amount, not a flow", count: shape.others, mark: <span aria-hidden="true" className="size-2 rounded-[2px] bg-foreground/45" />, fill: { className: "bg-foreground/45" } },
+        { key: "without", words: "Named without a figure", count: shape.total - shape.flows - shape.others, mark: <span aria-hidden="true" className="size-2 rounded-[2px] bg-foreground/20" />, fill: { className: "bg-foreground/20" } },
+      ].filter((x) => x.count > 0)} />
+    </div>
+  );
+}
+
+export function StandOut({ insights, shape, overlay, onFlag, onPick, action }: {
   insights: Insight[];
+  shape: MapShape;
   overlay: Overlay;
   /** light (or put out) a map flag */
   onFlag: (o: Overlay) => void;
   onPick: (key: string) => void;
+  /** a control at the head of the list (the image export) */
+  action?: ReactNode;
 }) {
-  if (!insights.length) return null;
+  if (!insights.length && !shape.total) return null;
   return (
-    <section data-section="What stands out" aria-label="What stands out" className="mb-4">
-      <h3 className="mb-1 text-xs font-semibold">What stands out</h3>
-      <ul className="divide-y border-y">
+    <section data-section="What stands out" aria-label="What stands out" className="@container mb-5">
+      <div className="mb-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+        <h3 className="text-[13px] font-semibold">What stands out</h3>
+        {action}
+      </div>
+      <ShapeOfMap shape={shape} />
+      <ul className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
         {insights.map((i) => {
           const lit = i.flag != null && overlay === i.flag;
           return (
-            <li key={i.kind} data-insight={i.kind} className="py-2">
+            <li key={i.kind} data-insight={i.kind} className="flex min-w-0 flex-col rounded-md border bg-card px-3.5 py-3 shadow-paper">
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                 <p className="min-w-0 text-[13px] font-medium leading-5">{i.headline}</p>
                 {i.flag && (
-                  <button type="button" aria-pressed={lit} onClick={() => onFlag(lit ? "none" : i.flag!)} title={lit ? "Remove the flag from the map" : `Mark these names on the map (${FLAG_WORD[i.flag]})`}
+                  <button type="button" data-export-skip="" aria-pressed={lit} onClick={() => onFlag(lit ? "none" : i.flag!)} title={lit ? "Remove the flag from the map" : `Mark these names on the map (${FLAG_WORD[i.flag]})`}
                     className={cn(quiet, "-my-1", lit && "bg-secondary text-foreground")}>
                     <Flag className="size-3" aria-hidden="true" />{lit ? "Flagged" : "Flag on map"}
                   </button>
                 )}
               </div>
-              <p className="text-[11px] leading-4 text-muted-foreground">{i.detail}</p>
-              <ul className="mt-1.5 flex flex-wrap items-center gap-1" aria-label="Names">
+              {i.bar && i.bar.whole > 0 && (
+                <div aria-hidden="true" className="mt-2 flex h-1.5 gap-px overflow-hidden rounded-sm bg-secondary">
+                  {i.segments
+                    ? i.segments.map((x, k) => <span key={k} className={cn("h-full", k === 0 ? "bg-foreground" : k % 2 ? "bg-foreground/45" : "bg-foreground/25")} style={{ width: share(x, 1) }} />)
+                    : <span className="h-full bg-foreground" style={{ width: share(i.bar.part, i.bar.whole) }} />}
+                </div>
+              )}
+              <p className="mt-1.5 text-[11px] leading-4 text-muted-foreground">{i.detail}</p>
+              <ul className="mt-2.5 flex flex-wrap items-center gap-1.5" aria-label="Names">
                 {i.names.slice(0, NAME_CAP).map((n) => (
                   <li key={n.key} className="min-w-0 max-w-full">
                     <button type="button" onClick={() => onPick(n.key)} className={chipButton} aria-label={`${n.name}, ${RELATION_ONE[n.relation].toLowerCase()}${n.note ? `, ${n.note}` : ""}. Open the filing evidence.`}>

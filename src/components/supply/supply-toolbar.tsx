@@ -74,6 +74,8 @@ export interface MapToolbarProps {
   onChainDepth: (d: number) => void;
   chainSize: "share" | "dollars";
   onChainSize: (s: "share" | "dollars") => void;
+  /** a control at the end of the row (the image export) */
+  extra?: ReactNode;
 }
 
 /** One row of map controls. Chain swaps depth for tiers and flags for what line width shows; the rest stays in place. */
@@ -88,7 +90,7 @@ export function MapToolbar(p: MapToolbarProps) {
         ? <Segmented label="Chain depth" value={String(Math.max(1, Math.min(3, p.chainDepth))) as "1" | "2" | "3"} options={TIER_OPTIONS} onChange={(v) => p.onChainDepth(Number(v))} />
         : <Segmented label="Depth" value={String(p.depth) as "1" | "2"} options={DEPTH_OPTIONS} onChange={(v) => p.onDepth(v === "2" ? 2 : 1)} />}
       <Segmented label="Show" value={p.show} options={SHOW_OPTIONS} onChange={p.onShow} />
-      <div className="lg:ml-auto">
+      <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
         {chain ? (
           <Segmented label="Size lines by" value={p.chainSize} options={SIZE_OPTIONS} onChange={p.onChainSize} />
         ) : (
@@ -105,6 +107,7 @@ export function MapToolbar(p: MapToolbarProps) {
             })}
           </div>
         )}
+        {p.extra}
       </div>
     </div>
   );
@@ -122,7 +125,7 @@ export function ClearIsolation({ label, onClear, className }: { label: string; o
 
 /** The right end of the canvas header: what is isolated and how to clear it, or a one-line hint when nothing is. */
 export function IsolationStatus({ label, note, hint, onClear, action }: { label: string | null; note?: string | null; hint: ReactNode; onClear: () => void; action?: { label: string; onClick: () => void } | null }) {
-  if (!label) return <p className="min-w-0 truncate text-[11px] text-muted-foreground">{hint}</p>;
+  if (!label) return <p data-export-skip="" className="min-w-0 truncate text-[11px] text-muted-foreground">{hint}</p>;
   return (
     <p data-section="Isolation" className="flex min-w-0 items-center gap-2 text-xs">
       <span className="eyebrow shrink-0">Isolated</span>

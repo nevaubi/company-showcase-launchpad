@@ -8,11 +8,19 @@ export interface AtlasTile { sheet: HTMLCanvasElement; sx: number; sy: number; s
 
 interface Sheet { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; size: number; cols: number; rows: number; slots: Map<string, number> }
 
+/** Hosts that let their images be read back (they answer cross-origin requests), so a logo from them can be saved in a picture. */
+const READABLE_HOST = /^https:\/\/img\.logo\.dev\//;
 const sameOrigin = (url: string) => url.startsWith('/') || (typeof location !== 'undefined' && url.startsWith(location.origin));
 
 export class LogoAtlas {
   private images = new Map<string, HTMLImageElement | 'loading' | 'failed'>();
-  private sheets = new Map<number, Sheet>();
+  private sheets = new Map<string, Sheet>();
+  /**
+   * While set, only logos whose pixels may be read back are handed out (the app's own files and hosts that allow it), from
+   * sheets no other logo was drawn on: a canvas drawn in this mode can be saved as a file. The others draw as letters.
+   */
+  clean = false;
+  private readable(url: string): boolean { return sameOrigin(url) || READABLE_HOST.test(url); }
   private plate = '#fff';
   constructor(private onReady: () => void) {}
 
@@ -30,6 +38,7 @@ export class LogoAtlas {
     this.images.set(url, 'loading');
     const img = new Image();
     img.decoding = 'async';
+    if (!sameOrigin(url) && READABLE_HOST.test(url)) img.crossOrigin = 'anonymous';
     img.onload = () => { this.images.set(url, img); this.onReady(); };
     img.onerror = () => { this.images.set(url, 'failed'); };
     img.src = url;
@@ -39,15 +48,17 @@ export class LogoAtlas {
   /** Whether a logo can be drawn now; false while it loads and after it failed (the caller draws the plain marker). */
   has(url: string): boolean { return this.image(url) != null; }
 
-  private sheet(size: number): Sheet | null {
-    const got = this.sheets.get(size);
+  private sheet(size: number, readable: boolean): Sheet | null {
+    /* logos that cannot be read back keep sheets of their own, so they never spoil the others */
+    const key = `${size}${readable ? '' : 'x'}`;
+    const got = this.sheets.get(key);
     if (got) return got;
     const cols = Math.max(4, Math.floor(1024 / size)), canvas = document.createElement('canvas');
     canvas.width = cols * size; canvas.height = size * 4;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     const s: Sheet = { canvas, ctx, size, cols, rows: 4, slots: new Map() };
-    this.sheets.set(size, s);
+    this.sheets.set(key, s);
     return s;
   }
 
@@ -56,9 +67,11 @@ export class LogoAtlas {
    * that paints its own square background, `fill`, covers the plate edge to edge), or null until it has loaded.
    */
   tile(url: string, size: number, fill = false): AtlasTile | null {
+    const readable = this.readable(url);
+    if (this.clean && !readable) return null;
     const img = this.image(url);
     if (!img) return null;
-    const s = this.sheet(size);
+    const s = this.sheet(size, readable);
     if (!s) return null;
     let slot = s.slots.get(url);
     if (slot == null) {
